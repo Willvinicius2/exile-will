@@ -33,16 +33,17 @@ export class ConfigStore {
 
   /** First run: keep what the player already had in Exiled Exchange 2. */
   private async importOriginal(): Promise<string | null> {
+    const original = path.join(
+      app.getPath("appData"),
+      "exiled-exchange-2",
+      "apt-data",
+      "config.json",
+    );
     try {
-      return await fs.readFile(
-        path.join(
-          app.getPath("appData"),
-          "exiled-exchange-2",
-          "apt-data",
-          "config.json",
-        ),
-        "utf8",
-      );
+      const contents = await fs.readFile(original, "utf8");
+      await fs.mkdir(path.dirname(this.cfgPath), { recursive: true });
+      await fs.writeFile(this.cfgPath, contents);
+      return contents;
     } catch {
       return null;
     }

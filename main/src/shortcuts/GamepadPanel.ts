@@ -129,6 +129,8 @@ export class GamepadPanel {
 /** Kept in a file, since nobody has the settings open while playing. */
 function createLog() {
   const file = path.join(app.getPath("userData"), "apt-data", "gamepad.log");
+  // the folder is not there until the settings are saved once
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   let flags = "w";
   return (message: string) => {
     const line = `${new Date().toISOString()} ${message}\n`;
