@@ -68,7 +68,7 @@ const hotkeys = computed<HotkeySchema[]>(() => {
           },
         },
         {
-          translationKey: "trade_result.listed",
+          translationKey: "price_check.hotkey_list",
           config: {
             modKey: _configModelValue(priceCheckWidget, "hotkeyHold"),
             nonModKey: _configModelValue(priceCheckWidget, "hotkeyList"),

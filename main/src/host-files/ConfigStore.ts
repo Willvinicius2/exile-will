@@ -25,8 +25,10 @@ export class ConfigStore {
     let contents: string | null = null;
     try {
       contents = await fs.readFile(this.cfgPath, "utf8");
-    } catch {
-      contents = await this.importOriginal();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+        contents = await this.importOriginal();
+      }
     }
     return contents;
   }
@@ -41,6 +43,8 @@ export class ConfigStore {
     );
     try {
       const contents = await fs.readFile(original, "utf8");
+      // settings of a newer version may not work here
+      if (!(JSON.parse(contents).configVersion <= 37)) return null;
       await fs.mkdir(path.dirname(this.cfgPath), { recursive: true });
       await fs.writeFile(this.cfgPath, contents);
       return contents;

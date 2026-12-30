@@ -87,6 +87,9 @@ describe("compact price", () => {
     expect(matchSteps(4)).toEqual([4, 2]);
     expect(matchSteps(1)).toEqual([1]);
     expect(matchSteps(0)).toEqual([0]);
+    expect(matchSteps(6, "price")).toEqual([4, 3]);
+    expect(matchSteps(3, "price")).toEqual([2]);
+    expect(matchSteps(1, "price")).toEqual([1]);
   });
 
   it("keeps one price per seller and skips unknown currency", () => {

@@ -377,6 +377,7 @@
   },
   "price_check": {
     "name": "Verificação de preços",
+    "hotkey_list": "Lista de anúncios",
     "hotkey": "Modo de auto-ocultação",
     "hotkey_locked": "Abrir sem auto-ocultação",
     "enable_browser": "Habilitar navegador integrado",

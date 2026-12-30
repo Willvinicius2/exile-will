@@ -2,7 +2,9 @@
   <compact-price
     v-if="isCompact"
     :item="item?.isOk() ? item.value : null"
-    :error-text="item?.isErr() ? t(item.error.name) : undefined"
+    :error-text="compactError.text"
+    :error-detail="compactError.detail"
+    :is-shown="config.wmWants === 'show'"
     :position="checkPosition"
     :show-list="showList"
     :from-gamepad="fromGamepad"
@@ -246,6 +248,7 @@ export default defineComponent({
     },
   },
   setup(props) {
+    const { t } = useI18n();
     const leagueId = computed(() => AppConfig().leagueId);
 
     watch(
@@ -274,6 +277,7 @@ export default defineComponent({
     const advancedCheck = shallowRef(false);
     const showList = shallowRef(false);
     const fromGamepad = shallowRef(false);
+    const isCompact = shallowRef(false);
     const checkPosition = shallowRef({ x: 1, y: 1 });
 
     MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
@@ -313,6 +317,7 @@ export default defineComponent({
           name: "OVERLAY->MAIN::track-area",
           payload: {
             holdKey: props.config.hotkeyHold,
+            openArea: e.showList,
             // the list is meant to be reached with the mouse
             closeThreshold: (e.showList ? 6 : 2.5) * AppConfig().fontSize,
             from: e.position,
@@ -327,6 +332,10 @@ export default defineComponent({
       advancedCheck.value = e.focusOverlay;
       showList.value = Boolean(e.showList);
       fromGamepad.value = Boolean(e.fromGamepad);
+      // decided once: opening the overlay later must not search again
+      isCompact.value =
+        !e.focusOverlay &&
+        (showList.value || (props.config.compactPrice && !wm.active.value));
       performance.mark("price-check-start-handling-item");
       item.value = handleItemPaste({
         clipboard: e.clipboard,
@@ -395,11 +404,15 @@ export default defineComponent({
     const isBrowserShown = computed(() =>
       props.config.wmFlags.includes("has-browser"),
     );
-    const isCompact = computed(
-      () =>
-        !advancedCheck.value &&
-        (showList.value || (props.config.compactPrice && !wm.active.value)),
-    );
+    const compactError = computed(() => {
+      if (!item.value?.isErr()) return {};
+      const { name, format } = item.value.error;
+      if (name !== "item.wrong_language") return { text: t(name) };
+      return {
+        text: `O jogo está em ${format?.[0] ?? "outro idioma"}`,
+        detail: `Mude o idioma: ${AppConfig().overlayKey}, engrenagem, Geral`,
+      };
+    });
     const overlayKey = computed(() => AppConfig().overlayKey);
     const showCheckPos = computed(
       () => wm.active.value && props.config.showCursor,
@@ -463,11 +476,10 @@ export default defineComponent({
 
     provide<(url: string) => void>("builtin-browser", showBrowser);
 
-    const { t } = useI18n();
-
     return {
       t,
       isCompact,
+      compactError,
       showList,
       fromGamepad,
       clickPosition,

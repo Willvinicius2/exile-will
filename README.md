@@ -4,27 +4,42 @@
 
 <p align="center">Veja quanto vale um item do Path of Exile 2 sem sair do jogo.</p>
 
-<p align="center"><a href="https://github.com/Willvinicius2/exile-will/releases/latest/download/Exile-Will-Setup.exe"><b>⬇️ Baixar para Windows</b></a></p>
+<p align="center"><a href="https://github.com/Willvinicius2/exile-will/releases/latest/download/Exile-Will-Setup.exe"><img src="docs/botao.png" width="420" alt="Baixar o Exile Will para Windows"></a></p>
+
+<p align="center">Clique no botão roxo. O download começa na hora.</p>
 
 ![Lista de anúncios do Exile Will](docs/lista.png)
 
 <sub>Tela com itens de exemplo.</sub>
 
-## Como instalar
+## Como baixar e instalar
 
-1. Baixe o **[Exile-Will-Setup.exe](https://github.com/Willvinicius2/exile-will/releases/latest/download/Exile-Will-Setup.exe)** e dê dois cliques nele. Ele instala e abre sozinho.
-2. Abra o Path of Exile 2 em **janela** ou **janela sem borda**.
-3. Pare o mouse em cima de um item e aperte **Ctrl + D** ou **Ctrl + E**.
+**1. Clique no botão roxo lá em cima, "Baixar o Exile Will".**
+Se preferir, [baixe por este link](https://github.com/Willvinicius2/exile-will/releases/latest/download/Exile-Will-Setup.exe). Você não precisa de conta no GitHub. Não use o botão verde **Code** nem os arquivos **Source code**: eles são só para programadores.
 
-O programa não abre uma janela: ele fica no ícone roxo perto do relógio.
+**2. Abra o arquivo `Exile-Will-Setup.exe`.**
+Ele aparece no canto de cima do navegador e também na pasta **Downloads**. Se o navegador disser que o arquivo não é baixado com frequência, escolha **Manter**.
 
-> **O Windows mostrou um aviso azul?** O instalador ainda não tem assinatura digital paga, então o SmartScreen pode avisar que o aplicativo é desconhecido. Se você baixou desta página, clique em **Mais informações** e depois em **Executar assim mesmo**. Se preferir conferir antes, todo o código está aqui.
+<img src="docs/passo2.png" width="600" alt="O arquivo Exile-Will-Setup.exe na lista de downloads do navegador">
+
+**3. Se o Windows mostrar um aviso azul, clique em "Mais informações" e depois em "Executar assim mesmo".**
+O aviso aparece porque o instalador ainda não tem uma assinatura digital, que é paga. Só continue se você baixou desta página. Quem quiser pode conferir todo o código aqui.
+
+<img src="docs/passo3.png" width="600" alt="Primeiro Mais informações, depois Executar assim mesmo">
+
+**4. Espere uns segundos.** Ele instala e abre sozinho, sem mais perguntas.
+
+<img src="docs/passo4.png" width="600" alt="O ícone roxo do Exile Will perto do relógio">
+
+**5. Abra o Path of Exile 2** em **janela** ou **janela sem borda**, pare o mouse em cima de um item e aperte **Ctrl + D** ou **Ctrl + E**.
+
+<sub>As imagens dos passos são ilustrações: no seu computador pode ser um pouco diferente.</sub>
 
 ## O que ele faz
 
 | Teclado | Controle de Xbox | O que aparece |
 | --- | --- | --- |
-| **Ctrl + D** | Segurar **L3 + R3** | Só o valor estimado |
+| **Ctrl + D** | Segurar **L3 + R3** | Só o valor aproximado, do lado do item |
 | **Ctrl + E** | Segurar **Y** | A lista de anúncios do mercado |
 | **Esc** | **B** | Fecha a lista |
 
@@ -42,6 +57,9 @@ Não. Os dois usam os mesmos atalhos. Feche o outro antes. Na primeira vez, o Ex
 
 **O preço é exato?**
 Não, é uma estimativa a partir dos anúncios parecidos. Itens raros muito bons podem valer bem mais.
+
+**Apareceu "O jogo está em English".**
+O idioma do Exile Will precisa ser o mesmo do jogo. No jogo, aperte **Shift + Espaço**, clique na engrenagem e mude em **Geral**.
 
 **Onde mudo os atalhos e a liga?**
 No jogo, aperte **Shift + Espaço** e clique na engrenagem.

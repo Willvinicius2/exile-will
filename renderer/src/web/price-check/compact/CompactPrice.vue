@@ -18,6 +18,7 @@
         :has-more="hasMore"
         :site-url="view.siteUrl"
         :has-buyout-filter="!isExchange"
+        :check-count="checkCount"
         :gamepad="fromGamepad"
         @search="searchAgain()"
         @refresh="searchAgain($event)"
@@ -115,6 +116,9 @@ interface View {
 const props = defineProps<{
   item: ParsedItem | null;
   errorText?: string;
+  errorDetail?: string;
+  /** false when the window is mounted without anyone looking at it */
+  isShown: boolean;
   position: { x: number; y: number };
   showList?: boolean;
   fromGamepad?: boolean;
@@ -125,6 +129,12 @@ const emit = defineEmits<{ (e: "close"): void }>();
 /** The trade site sends the details of 10 listings at a time. */
 const PAGE = 10;
 const LIST_ROWS = 20;
+const CORE_CURRENCY: Record<string, CurrencyValue["currency"]> = {
+  div: "div",
+  divine: "div",
+  exalted: "exalted",
+  chaos: "chaos",
+};
 const PRICES_TIMEOUT_MS = 6000;
 /** Short waits are done here, longer ones are left to the player. */
 const MAX_WAIT_S = 8;
@@ -149,22 +159,32 @@ const lastSearch = shallowRef<{
 } | null>(null);
 let filters: ItemFilters | null = null;
 let checkId = 0;
+/** For the panel: a new item was checked, even if it is the same one. */
+const checkCount = shallowRef(0);
+let isRefreshing = false;
 let seenIds = new Set<string>();
 
 watch(
   () => [props.item, props.errorText, props.showList] as const,
   ([item, errorText]) => {
     checkId += 1;
+    checkCount.value += 1;
     choices.value = [];
     searching.value = false;
+    isRefreshing = false;
     lastSearch.value = null;
-    seenIds = new Set();
-    buyoutOnly.value = widget.value.listingType !== "available";
+    filters = null;
+    buyoutOnly.value = widget.value.listingType === "securable";
     isExchange.value = Boolean(item && props.showList && tradeTag(item));
-    if (item) {
+    if (!props.isShown) {
+      view.value = {};
+    } else if (item) {
       check(item, checkId);
     } else {
-      view.value = { text: errorText || "Item não reconhecido" };
+      view.value = {
+        text: errorText || "Item não reconhecido",
+        detail: props.errorDetail,
+      };
     }
   },
   { immediate: true },
@@ -200,7 +220,7 @@ async function check(item: ParsedItem, id: number) {
     if (known && !(props.showList && known.price)) return;
 
     if (isExchange.value) {
-      await listExchange(item, show);
+      await listExchange(item, isCurrent, show, {});
     } else {
       await searchTrade(item, known, isCurrent, show);
     }
@@ -218,22 +238,28 @@ async function check(item: ParsedItem, id: number) {
 async function searchAgain(opts?: { quiet: boolean }) {
   const { item } = props;
   if (!item || searching.value) return;
-  if (!filters && !isExchange.value) return;
+  const quiet = opts?.quiet ?? false;
+  if (quiet && isRefreshing) return;
   checkId += 1;
+  if (!filters && !isExchange.value) {
+    // the first check did not get as far as the search
+    if (!quiet) check(item, checkId);
+    return;
+  }
   const id = checkId;
   const before = view.value;
   const isCurrent = () => id === checkId;
   const show = (value: View) => {
     if (isCurrent()) view.value = value;
   };
-  const quiet = opts?.quiet ?? false;
+  isRefreshing = quiet;
   if (!quiet) searching.value = true;
   try {
     if (isExchange.value) {
-      await listExchange(item, show);
+      await listExchange(item, isCurrent, show, { quiet });
       return;
     }
-    filters!.trade.listingType = buyoutOnly.value ? "securable" : "available";
+    filters!.trade.listingType = listingType();
     const matching = needed.value;
     const found = await searchOnce(item, matching, isCurrent, show, { quiet });
     if (!found) show({ text: "Ninguém vendendo assim", updatedAt: Date.now() });
@@ -241,8 +267,17 @@ async function searchAgain(opts?: { quiet: boolean }) {
     if (quiet) return;
     show({ ...before, ...withKnown(before, errorView((e as Error).message)) });
   } finally {
-    if (isCurrent()) searching.value = false;
+    if (isCurrent()) {
+      searching.value = false;
+      isRefreshing = false;
+    }
   }
+}
+
+function listingType() {
+  if (buyoutOnly.value) return "securable";
+  const { listingType } = widget.value;
+  return listingType === "securable" ? "available" : listingType;
 }
 
 const hasMore = computed(() => {
@@ -250,11 +285,12 @@ const hasMore = computed(() => {
   return Boolean(search && search.listings.length < search.ids.length);
 });
 
-let loadingMore = false;
+let loadingMore: unknown = null;
 async function loadMore() {
   const search = lastSearch.value;
-  if (!search || !hasMore.value || loadingMore || searching.value) return;
-  loadingMore = true;
+  if (!search || !hasMore.value || searching.value) return;
+  if (loadingMore === search) return;
+  loadingMore = search;
   try {
     const from = search.listings.length;
     const listings = await requestResults(
@@ -272,7 +308,7 @@ async function loadMore() {
   } catch (e) {
     console.warn(e);
   } finally {
-    loadingMore = false;
+    if (loadingMore === search) loadingMore = null;
   }
 }
 
@@ -321,7 +357,12 @@ function knownPrice(item: ParsedItem): View | null {
 }
 
 /** Stackable items are sold on the exchange, not in the item search. */
-async function listExchange(item: ParsedItem, show: (value: View) => void) {
+async function listExchange(
+  item: ParsedItem,
+  isCurrent: () => boolean,
+  show: (value: View) => void,
+  opts: { quiet?: boolean },
+) {
   const { filters } = itemPreset(item);
   filters.trade.listingType = "online";
   if (filters.stackSize) filters.stackSize.disabled = true;
@@ -329,10 +370,17 @@ async function listExchange(item: ParsedItem, show: (value: View) => void) {
   const have = ["divine", "exalted", "chaos"].filter(
     (tag) => tag !== tradeTag(item),
   );
-  const found = await execBulkSearch(item, filters, have, {
-    accountName: AppConfig().accountName,
-    fresh: true,
-  });
+  const found = await waitForTurn(
+    async () =>
+      await execBulkSearch(item, filters, have, {
+        accountName: AppConfig().accountName,
+        fresh: true,
+      }),
+    isCurrent,
+    show,
+    opts,
+  );
+  if (!found || !isCurrent()) return;
   const rows = found
     .flatMap((group) =>
       (group?.listed ?? []).map((offer) => {
@@ -347,6 +395,7 @@ async function listExchange(item: ParsedItem, show: (value: View) => void) {
       id: `${offer.id}${currency}`,
       amount: displayRounding(each, true),
       currency,
+      each,
       indexed: offer.indexed,
       value,
       seller: offer.accountName,
@@ -356,7 +405,7 @@ async function listExchange(item: ParsedItem, show: (value: View) => void) {
     ...(knownPrice(item) ?? {
       text: rows.length ? "No mercado" : "Ninguém vendendo",
     }),
-    rows: markNew(rows),
+    rows: markNew(rows, opts.quiet),
     updatedAt: Date.now(),
   });
 }
@@ -386,7 +435,9 @@ async function searchTrade(
   filters = preset.filters;
   choices.value = modChoices(preset.stats, compareMods);
   const total = enabledMods().length;
-  const steps = compareMods ? matchSteps(total) : [total];
+  const steps = compareMods
+    ? matchSteps(total, props.showList ? "list" : "price")
+    : [total];
 
   let best = false;
   for (const matching of steps) {
@@ -403,7 +454,8 @@ async function searchTrade(
     }
     if (!isCurrent()) return;
     best ||= found !== null;
-    if (found && found.total >= ENOUGH_LISTINGS) return;
+    // for the price alone, a second search is only worth it without any
+    if (found && (!props.showList || found.total >= ENOUGH_LISTINGS)) return;
   }
 
   if (!best) {
@@ -424,6 +476,32 @@ function enabledMods() {
   return choices.value.filter((c) => c.enabled && !c.isProperty);
 }
 
+/**
+ * The trade site limits the number of searches, so count down and try again.
+ * @returns null when the player has moved on
+ */
+async function waitForTurn<T>(
+  search: () => Promise<T>,
+  isCurrent: () => boolean,
+  show: (value: View) => void,
+  opts: { known?: View | null; quiet?: boolean },
+): Promise<T | null> {
+  try {
+    return await search();
+  } catch (e) {
+    const seconds = secondsToWait(e as Error);
+    const longest = props.showList ? MAX_LIST_WAIT_S : MAX_WAIT_S;
+    if (!seconds || seconds > longest || opts.quiet) throw e;
+    const shown = opts.known ?? view.value;
+    for (let left = seconds; left > 0; left -= 1) {
+      show({ ...shown, ...withKnown(shown, waitView(left)) });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!isCurrent()) return null;
+    }
+    return await search();
+  }
+}
+
 /** @returns null when there is nothing to show for this search */
 async function searchOnce(
   item: ParsedItem,
@@ -438,22 +516,13 @@ async function searchOnce(
   // the list is asked for to see what is for sale at this moment
   const fresh = Boolean(props.showList);
 
-  let found: SearchResult;
-  try {
-    found = await requestTradeResultList(request, league, { fresh });
-  } catch (e) {
-    const seconds = secondsToWait(e as Error);
-    const longest = props.showList ? MAX_LIST_WAIT_S : MAX_WAIT_S;
-    if (!seconds || seconds > longest || opts.quiet) throw e;
-    const shown = opts.known ?? view.value;
-    for (let left = seconds; left > 0; left -= 1) {
-      show({ ...shown, ...withKnown(shown, waitView(left)) });
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!isCurrent()) return null;
-    }
-    found = await requestTradeResultList(request, league, { fresh });
-  }
-  if (!isCurrent() || !found.result.length) return null;
+  const found: SearchResult | null = await waitForTurn(
+    async () => await requestTradeResultList(request, league, { fresh }),
+    isCurrent,
+    show,
+    opts,
+  );
+  if (!found || !isCurrent() || !found.result.length) return null;
 
   const listings = await requestResults(found.id, found.result.slice(0, PAGE), {
     accountName: AppConfig().accountName,
@@ -474,18 +543,26 @@ async function searchOnce(
   }
 
   const range = priceRange(sellerPrices(forSale, toDivine));
-  if (!range && !(props.showList && forSale.length)) return null;
+  if (!range && !forSale.length) return null;
   const total = enabledMods().length;
   const mods =
     shouldCompareMods(item) && total ? `${matching} de ${total} mods · ` : "";
   show({
-    ...(range ? rangePrice(range) : { text: "No mercado" }),
-    rows: props.showList ? markNew(forSale.map(toRow)) : undefined,
+    ...(range ? rangePrice(range) : cheapest(forSale[0])),
+    rows: props.showList ? markNew(forSale.map(toRow), opts.quiet) : undefined,
     detail: `${mods}${found.total}${found.inexact ? "+" : ""} à venda`,
     siteUrl: `https://${getTradeEndpoint()}/trade2/search/poe2/${encodeURIComponent(league)}/${found.id}`,
     updatedAt: Date.now(),
   });
   return { total: found.total };
+}
+
+/** Without exchange rates the listings can't be compared to each other. */
+function cheapest(listing: PricingResult): View {
+  const currency = CORE_CURRENCY[listing.priceCurrency];
+  if (props.showList || !currency) return { text: "No mercado" };
+  const amount = listing.priceAmount;
+  return { price: { min: amount, max: amount, currency }, approx: true };
 }
 
 function rangePrice(range: { min: number; max: number }) {
@@ -509,10 +586,12 @@ watch(
       detail: view.value.detail,
       rows: found
         ? found.listings.filter(isForSale).map(toRow)
-        : rows.map((row) => ({
-            ...row,
-            value: toDivine(row.currency, Number(row.amount)),
-          })),
+        : rows
+            .map((row) => ({
+              ...row,
+              value: toDivine(row.currency, row.each ?? NaN),
+            }))
+            .sort((a, b) => (a.value ?? 1e9) - (b.value ?? 1e9)),
     };
   },
 );
@@ -521,12 +600,12 @@ function isForSale(listing: PricingResult) {
   return !listing.gone && listing.priceAmount > 0;
 }
 
-/** Only after the first list, otherwise everything would be new. */
-function markNew(rows: Row[]): Row[] {
-  const isFirst = !seenIds.size;
+/** Only when the same search is repeated, otherwise everything is new. */
+function markNew(rows: Row[], isRepeated?: boolean): Row[] {
+  if (!isRepeated) seenIds = new Set();
   const marked = rows.map((row) => ({
     ...row,
-    isNew: !isFirst && !seenIds.has(row.id),
+    isNew: Boolean(isRepeated) && !seenIds.has(row.id),
   }));
   for (const { id } of rows) seenIds.add(id);
   return marked;

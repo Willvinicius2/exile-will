@@ -75,12 +75,18 @@ export function modChoices(
  * How many modifiers have to match, first strict and then loose.
  * Five or six exact modifiers practically never match anything, so skip that.
  * Never more than two: the trade site allows 30 searches per 5 minutes, and
- * each one is another wait for the player.
+ * each one is another wait for the player. The price alone starts looser, so
+ * one search is usually enough.
  */
-export function matchSteps(total: number): number[] {
+export function matchSteps(
+  total: number,
+  purpose: "list" | "price" = "list",
+): number[] {
   if (total === 0) return [0];
-  const start = total >= 5 ? total - 1 : total;
+  const strict = total >= 5 ? total - 1 : total;
   const lowest = Math.max(1, Math.ceil(total / 2));
+  const start =
+    purpose === "price" && total > 2 ? Math.max(lowest, strict - 1) : strict;
   return start > lowest ? [start, lowest] : [start];
 }
 

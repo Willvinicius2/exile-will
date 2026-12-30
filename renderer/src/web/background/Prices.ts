@@ -443,6 +443,8 @@ export const usePoeninja = createGlobalState(() => {
   watch(leagues.selectedId, () => {
     xchgRate.value = undefined;
     PRICES_DB = [];
+    // if this download fails, the next price check has to try again
+    lastUpdateTime = 0;
     load(true);
   });
 
@@ -451,6 +453,8 @@ export const usePoeninja = createGlobalState(() => {
     xchgRateCurrency.value = curr ?? "exalted";
     xchgRate.value = undefined;
     PRICES_DB = [];
+    // if this download fails, the next price check has to try again
+    lastUpdateTime = 0;
     load(true);
   });
 

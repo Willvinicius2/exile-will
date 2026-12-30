@@ -1,8 +1,8 @@
 import type { RateLimiter } from "./RateLimiter";
 import hash from "object-hash";
 
-/** The market moves fast: only repeated presses in a row reuse an answer. */
-const CACHE_TTL = 20;
+/** The market moves fast: only quick repeats reuse an answer. */
+const CACHE_TTL = 60;
 
 export class Cache {
   private cached = new Map<string, unknown>();

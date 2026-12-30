@@ -137,6 +137,8 @@ type IpcTrackArea = Event<
   "OVERLAY->MAIN::track-area",
   {
     holdKey: string;
+    /** the mouse can go in without the hold key */
+    openArea?: boolean;
     closeThreshold: number;
     from: { x: number; y: number };
     area: { x: number; y: number; width: number; height: number };

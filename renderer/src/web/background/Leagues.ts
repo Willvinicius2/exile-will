@@ -62,7 +62,7 @@ export const useLeagues = createGlobalState(() => {
       );
       const current = selectedId.value ?? "";
       const isStuckInPermanent =
-        AppConfig().autoLeague !== false && PERMANENT_LEAGUES.includes(current);
+        AppConfig().autoLeague !== false && current === "Standard";
       if (
         (!leagueIsAlive && !isPrivateLeague(current)) ||
         (leagueIsAlive && isStuckInPermanent)

@@ -409,6 +409,7 @@
   },
   "price_check": {
     "name": "Price check",
+    "hotkey_list": "Market listings",
     "hotkey": "Auto-hide Mode",
     "hotkey_locked": "Open without auto-hide",
     "enable_browser": "Enable builtin browser",

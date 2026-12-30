@@ -13,6 +13,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v6
+      - name: Conferir se a tag é a versão do programa
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "v$(node -p "require('./main/package.json').version")" = "$GITHUB_REF_NAME"
       - uses: actions/setup-node@v6
         with:
           node-version: 24

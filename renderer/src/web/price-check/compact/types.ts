@@ -5,6 +5,8 @@ export interface Row {
   id: string;
   amount: string;
   currency: string;
+  /** price of one, only for currency and other stackable items */
+  each?: number;
   /** ISO date of when the price was set */
   indexed: string;
   /** in divines, when the exchange rate is known */

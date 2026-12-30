@@ -5,6 +5,7 @@ import type { ServerEvents } from "../server";
 
 export class WidgetAreaTracker {
   private holdKey!: string;
+  private openArea = false;
   private from!: Point;
   private area!: Rectangle;
   private closeThreshold!: number;
@@ -14,6 +15,7 @@ export class WidgetAreaTracker {
   ) {
     this.server.onEventAnyClient("OVERLAY->MAIN::track-area", (opts) => {
       this.holdKey = opts.holdKey;
+      this.openArea = opts.openArea ?? false;
 
       if (process.platform === "win32") {
         this.closeThreshold = opts.closeThreshold * opts.dpr;
@@ -69,7 +71,12 @@ export class WidgetAreaTracker {
   }
 
   private readonly handleMouseMove = (e: UiohookMouseEvent) => {
-    if (isPointInsideRect(e, this.area)) {
+    const modifier = e.ctrlKey ? "Ctrl" : e.altKey ? "Alt" : undefined;
+    const isHeld = modifier === this.holdKey;
+    if (
+      isPointInsideRect(e, this.area) &&
+      (isHeld || this.openArea || this.overlay.isInteractable)
+    ) {
       this.overlay.assertOverlayActive();
       return;
     }
@@ -79,8 +86,7 @@ export class WidgetAreaTracker {
       return;
     }
 
-    const modifier = e.ctrlKey ? "Ctrl" : e.altKey ? "Alt" : undefined;
-    if (modifier !== this.holdKey) {
+    if (!isHeld) {
       const distance = Math.hypot(e.x - this.from.x, e.y - this.from.y);
       if (distance > this.closeThreshold) {
         this.server.sendEventTo("broadcast", {

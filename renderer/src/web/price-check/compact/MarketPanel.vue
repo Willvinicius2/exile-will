@@ -5,16 +5,19 @@
       <span :class="$style.brand">Exile Will</span>
       <span class="flex-1" />
       <button
-        v-if="ageSeconds !== null"
         :class="$style.live"
         :disabled="searching"
         title="Buscar os anúncios de agora"
         @click="emit('refresh', { quiet: false })"
       >
         <span
-          :class="[$style.liveDot, { [$style.liveOld]: ageSeconds > 60 }]"
+          :class="[
+            $style.liveDot,
+            { [$style.liveOld]: ageSeconds === null || ageSeconds > 60 },
+          ]"
         />
         <template v-if="searching">atualizando…</template>
+        <template v-else-if="ageSeconds === null">atualizar</template>
         <template v-else-if="ageSeconds < 3">atualizado agora</template>
         <template v-else>atualizado há {{ ageSeconds }} s</template>
         <i class="fas fa-sync-alt text-xs" :class="{ 'fa-spin': searching }" />
@@ -269,6 +272,8 @@ const props = defineProps<{
   buyoutOnly: boolean;
   /** opened with the controller, there may be no mouse at all */
   gamepad?: boolean;
+  /** changes with every price check */
+  checkCount: number;
 }>();
 
 const emit = defineEmits<{
@@ -333,6 +338,7 @@ const REFRESH_EVERY_S = 45;
 const MAX_REFRESHES = 10;
 const now = shallowRef(Date.now());
 let refreshes = 0;
+let lastAttempt = 0;
 
 const compareKey = () =>
   JSON.stringify([
@@ -344,6 +350,7 @@ watch(
   () => props.updatedAt,
   () => {
     now.value = Date.now();
+    lastAttempt = now.value;
     searchedKey = compareKey();
   },
 );
@@ -358,11 +365,12 @@ useIntervalFn(() => {
   now.value = Date.now();
   if (
     ageSeconds.value !== null &&
-    ageSeconds.value >= REFRESH_EVERY_S &&
+    now.value - lastAttempt >= REFRESH_EVERY_S * 1000 &&
     refreshes < MAX_REFRESHES &&
     isUntouched()
   ) {
     refreshes += 1;
+    lastAttempt = now.value;
     emit("refresh", { quiet: true });
   }
 }, 1000);
@@ -373,22 +381,30 @@ function isUntouched() {
     panelEl.value?.offsetParent != null &&
     !props.searching &&
     !openedId.value &&
-    props.rows.length <= 10 &&
+    props.rows.length <= 20 &&
     (listEl.value?.scrollTop ?? 0) === 0 &&
     searchedKey === compareKey()
   );
 }
 
 watch(
-  () => props.title,
+  () => props.checkCount,
   () => {
     refreshes = 0;
   },
 );
 
+// few listings may not even fill the panel, and then there is no scrolling
+watch(
+  () => props.rows,
+  () => {
+    nextTick(onScroll);
+  },
+);
+
 function onScroll() {
   const el = listEl.value;
-  if (!el || !props.hasMore) return;
+  if (!el?.offsetParent || !props.hasMore) return;
   if (el.scrollTop + el.clientHeight > el.scrollHeight - 160) emit("more");
 }
 
