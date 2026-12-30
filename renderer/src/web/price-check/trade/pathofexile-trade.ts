@@ -111,7 +111,7 @@ const TOTAL_MODS_TEXT = {
 //   [ItemInfluence.Warlord]: 'Has Warlord Influence'
 // }
 
-const CONVERT_CURRENCY: Record<string, string> = {
+export const CONVERT_CURRENCY: Record<string, string> = {
   "greater-orb-of-transmutation": "G. transmute",
   "perfect-orb-of-transmutation": "P. transmute",
   "greater-orb-of-augmentation": "G. aug",

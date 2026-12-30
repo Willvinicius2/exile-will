@@ -28,7 +28,10 @@
         <template #price>
           <span v-if="view.price" :class="$style.panelPrice">
             <span v-if="view.approx">~</span>{{ priceText }}
-            <img :src="currencyImg" class="ml-2 h-8 w-8" />
+            <currency-icon
+              :currency="view.price.currency"
+              class="ml-2 h-9 w-9"
+            />
           </span>
           <span v-else :class="$style.panelText">{{ view.text }}</span>
         </template>
@@ -45,7 +48,10 @@
         <template v-if="view.price">
           <span v-if="view.approx">~</span>
           <span>{{ priceText }}</span>
-          <img :src="currencyImg" :class="$style.currency" />
+          <currency-icon
+            :currency="view.price.currency"
+            :class="$style.currency"
+          />
         </template>
         <span v-else>{{ view.text }}</span>
       </div>
@@ -100,10 +106,14 @@ import {
 } from "./estimate";
 import MarketPanel from "./MarketPanel.vue";
 import { panelRect, placeNextToMouse } from "./panel";
-import { CURRENCY_IMG, ModChoice, Row } from "./types";
+import { currencyTag } from "./currency";
+import CurrencyIcon from "./CurrencyIcon.vue";
+import { ModChoice, Row } from "./types";
 
 interface View {
-  price?: CurrencyValue;
+  price?: { min: number; max: number; currency: string };
+  /** the exchange rates were not known yet */
+  isUnconverted?: boolean;
   approx?: boolean;
   text?: string;
   detail?: string;
@@ -129,12 +139,6 @@ const emit = defineEmits<{ (e: "close"): void }>();
 /** The trade site sends the details of 10 listings at a time. */
 const PAGE = 10;
 const LIST_ROWS = 20;
-const CORE_CURRENCY: Record<string, CurrencyValue["currency"]> = {
-  div: "div",
-  divine: "div",
-  exalted: "exalted",
-  chaos: "chaos",
-};
 const PRICES_TIMEOUT_MS = 6000;
 /** Short waits are done here, longer ones are left to the player. */
 const MAX_WAIT_S = 8;
@@ -559,10 +563,12 @@ async function searchOnce(
 
 /** Without exchange rates the listings can't be compared to each other. */
 function cheapest(listing: PricingResult): View {
-  const currency = CORE_CURRENCY[listing.priceCurrency];
-  if (props.showList || !currency) return { text: "No mercado" };
-  const amount = listing.priceAmount;
-  return { price: { min: amount, max: amount, currency }, approx: true };
+  const { priceAmount: amount, priceCurrency: currency } = listing;
+  return {
+    price: { min: amount, max: amount, currency },
+    approx: true,
+    isUnconverted: true,
+  };
 }
 
 function rangePrice(range: { min: number; max: number }) {
@@ -576,13 +582,15 @@ function rangePrice(range: { min: number; max: number }) {
 watch(
   () => poeninja.xchgRate.value,
   () => {
-    const { rows, price } = view.value;
-    if (!props.showList || !props.item || !rows?.length || price) return;
+    const { rows, price, isUnconverted } = view.value;
+    if (!props.showList || !props.item || !rows?.length) return;
+    if (price && !isUnconverted) return;
     const found = lastSearch.value;
     const range = found && priceRange(sellerPrices(found.listings, toDivine));
     view.value = {
       ...view.value,
       ...(range ? rangePrice(range) : knownPrice(props.item)),
+      isUnconverted: !range && isUnconverted,
       detail: view.value.detail,
       rows: found
         ? found.listings.filter(isForSale).map(toRow)
@@ -624,7 +632,9 @@ function toRow(listing: PricingResult): Row {
 }
 
 function toDivine(currency: string, amount: number): number | undefined {
-  const value = poeninja.findPriceByQuery(getCurrencyDetailsId(currency));
+  const value = poeninja.findPriceByQuery(
+    getCurrencyDetailsId(currencyTag(currency)),
+  );
   return value ? value.primaryValue * amount : undefined;
 }
 
@@ -652,8 +662,6 @@ const priceText = computed(() => {
   const to = displayRounding(max, true);
   return from === to ? from : `${from} – ${to}`;
 });
-
-const currencyImg = computed(() => CURRENCY_IMG[view.value.price!.currency]);
 
 // Kept next to the mouse, but never outside the screen.
 const labelEl = shallowRef<HTMLElement | null>(null);

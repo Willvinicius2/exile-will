@@ -83,12 +83,7 @@
             >
               <span :class="$style.cost">
                 <span :class="$style.amount">{{ row.amount }}</span>
-                <img
-                  v-if="CURRENCY_IMG[row.currency]"
-                  :src="CURRENCY_IMG[row.currency]"
-                  class="h-7 w-7"
-                />
-                <span v-else class="text-sm">{{ row.currency }}</span>
+                <currency-icon :currency="row.currency" class="h-7 w-7" />
               </span>
               <span class="min-w-0 flex-1 text-left">
                 <span class="flex items-center gap-2">
@@ -252,7 +247,8 @@ import {
 import TooltipItem from "../trade/TooltipItem.vue";
 import { movePick, PickedLine, stepMin } from "./gamepad";
 import { timeAgo } from "./age";
-import { CURRENCY_IMG, ModChoice, Row } from "./types";
+import CurrencyIcon from "./CurrencyIcon.vue";
+import { ModChoice, Row } from "./types";
 
 const props = defineProps<{
   title: string;

@@ -25,10 +25,3 @@ export interface ModChoice {
   /** energy shield, dps... always required when enabled */
   isProperty: boolean;
 }
-
-export const CURRENCY_IMG: Record<string, string> = {
-  div: "/images/divine.png",
-  divine: "/images/divine.png",
-  exalted: "/images/exa.png",
-  chaos: "/images/chaos.png",
-};
