@@ -1,22 +1,16 @@
 <template>
   <div class="flex h-full flex-col items-center p-2">
     <div class="mb-4 flex flex-col items-center p-2">
-      <img class="h-12 w-12" src="/images/exile-will.png" />
-      <p class="text-base">Exile Will</p>
+      <img class="h-12 w-12" src="/images/exile-play.png" />
+      <p class="text-base">{{ APP_NAME }}</p>
       <p class="">{{ t("app.version", [version]) }}</p>
       <div class="flex gap-2">
-        <a
-          class="border-b"
-          href="https://github.com/Willvinicius2/exile-will/releases"
-          target="_blank"
-          >{{ t("app.release_notes") }}</a
-        >
-        <a
-          class="border-b"
-          href="https://github.com/Willvinicius2/exile-will/issues"
-          target="_blank"
-          >{{ t("app.report_bug") }}</a
-        >
+        <a class="border-b" :href="RELEASES_URL" target="_blank">{{
+          t("app.release_notes")
+        }}</a>
+        <a class="border-b" :href="ISSUES_URL" target="_blank">{{
+          t("app.report_bug")
+        }}</a>
       </div>
     </div>
     <div
@@ -54,6 +48,7 @@ import { defineComponent, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { Host } from "@/web/background/IPC";
 import { DateTime } from "luxon";
+import { APP_NAME, ISSUES_URL, RELEASES_URL } from "@/web/app";
 
 function checkForUpdates() {
   Host.sendEvent({
@@ -63,7 +58,7 @@ function checkForUpdates() {
 }
 
 function openDownloadPage() {
-  window.open("https://github.com/Willvinicius2/exile-will/releases");
+  window.open(RELEASES_URL);
 }
 
 function quitAndInstall() {
@@ -138,6 +133,9 @@ export default defineComponent({
       t,
       info,
       version: Host.version,
+      APP_NAME,
+      ISSUES_URL,
+      RELEASES_URL,
     };
   },
 });

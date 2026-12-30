@@ -1,4 +1,7 @@
 {
+  "craft": {
+    "hotkey": "Craft screen"
+  },
   "please_wait": "請稍候…",
   "choose_file": "選擇文件",
   "app_is_ready": "已準備就緒並在後台運行",
@@ -258,6 +261,9 @@
     "delete": "刪除"
   },
   "updates": {
+    "update_to": "更新至 {0}",
+    "update_hint": "安裝新版本並重新啟動",
+    "installing": "更新中…",
     "maybe_outdated": "您的版本可能已過時",
     "latest": "您擁有最新版本",
     "error": "檢查更新時發生錯誤",

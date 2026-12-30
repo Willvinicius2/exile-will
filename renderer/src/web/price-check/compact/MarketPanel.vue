@@ -1,9 +1,18 @@
 <template>
   <div ref="panelEl" :class="$style.panel">
     <div :class="$style.topbar">
-      <img src="/images/exile-will.png" class="h-6 w-6" />
-      <span :class="$style.brand">Exile Will</span>
+      <img src="/images/exile-play.png" class="h-6 w-6" />
+      <span :class="$style.brand">{{ APP_NAME }}</span>
       <span class="flex-1" />
+      <update-button />
+      <button
+        v-if="canCraft"
+        :class="$style.ghost"
+        title="O que dá para fazer com este item, e a chance de cada coisa"
+        @click="emit('craft')"
+      >
+        <i class="fas fa-hammer text-xs" /> Craft
+      </button>
       <button
         :class="$style.live"
         :disabled="searching"
@@ -56,6 +65,18 @@
           <span>mais barato</span><span>mais caro</span>
         </div>
       </div>
+    </div>
+
+    <div v-if="possible.length" :class="$style.possible">
+      <span :class="$style.label">Pode ser</span>
+      <span
+        v-for="unique in possible"
+        :key="unique.name"
+        :class="$style.possibleItem"
+      >
+        <span :class="$style.rarityUnique">{{ unique.name }}</span>
+        <b v-if="unique.price">{{ unique.price }}</b>
+      </span>
     </div>
 
     <div class="flex min-h-0 flex-1">
@@ -248,6 +269,8 @@ import TooltipItem from "../trade/TooltipItem.vue";
 import { movePick, PickedLine, stepMin } from "./gamepad";
 import { timeAgo } from "./age";
 import CurrencyIcon from "./CurrencyIcon.vue";
+import UpdateButton from "@/web/ui/UpdateButton.vue";
+import { APP_NAME } from "@/web/app";
 import { ModChoice, Row } from "./types";
 
 const props = defineProps<{
@@ -255,6 +278,8 @@ const props = defineProps<{
   rarity?: ItemRarity;
   /** mutated here, the parent reads it on the next search */
   choices: ModChoice[];
+  /** what an unidentified unique can turn out to be */
+  possible: Array<{ name: string; price?: string }>;
   needed: number;
   rows: Row[];
   emptyText: string;
@@ -262,6 +287,7 @@ const props = defineProps<{
   /** when the trade site answered */
   updatedAt?: number;
   hasMore: boolean;
+  canCraft: boolean;
   siteUrl?: string;
   /** false for currency, it is not sold by instant buyout */
   hasBuyoutFilter: boolean;
@@ -273,7 +299,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "search" | "close" | "more"): void;
+  (e: "search" | "close" | "more" | "craft"): void;
   (e: "refresh", opts: { quiet: boolean }): void;
   (e: "update:buyoutOnly", value: boolean): void;
   (e: "update:needed", value: number): void;
@@ -534,7 +560,7 @@ onUnmounted(() => {
       rgba(147, 51, 234, 0.5),
       transparent 70%
     ),
-    rgba(18, 9, 33, 0.97);
+    rgba(9, 5, 15, 0.98);
   box-shadow:
     0 0 2.5rem rgba(126, 34, 206, 0.35),
     0 1rem 3rem rgba(0, 0, 0, 0.7);
@@ -618,6 +644,15 @@ onUnmounted(() => {
   transform: translate(-50%, -50%);
   background: #f3e8ff;
   border: 0.1875rem solid #7e22ce;
+}
+
+.possible {
+  @apply flex max-h-28 flex-wrap items-center gap-2 overflow-y-auto px-5 pb-4 text-base;
+}
+
+.possibleItem {
+  @apply flex gap-2 rounded-full px-3 py-1;
+  background: rgba(168, 85, 247, 0.14);
 }
 
 .empty {

@@ -6,7 +6,7 @@
     <div :class="$style.widget" v-if="show">
       <div :class="$style.box">
         <div class="px-4 py-2">
-          <div class="text-base">Exile Will</div>
+          <div class="text-base">{{ APP_NAME }}</div>
           <p>{{ t("app_is_ready") }}</p>
         </div>
       </div>
@@ -19,6 +19,7 @@ import { shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { Host } from "@/web/background/IPC";
 import { AppConfig } from "@/web/Config";
+import { APP_NAME } from "@/web/app";
 
 const { t } = useI18n();
 
@@ -55,7 +56,7 @@ Host.onEvent("MAIN->OVERLAY::overlay-attached", () => {
 .box::before {
   position: absolute;
   content: "";
-  background: url("/images/exile-will.png") no-repeat top right/contain;
+  background: url("/images/exile-play.png") no-repeat top right/contain;
   right: 100%;
   width: 100%;
   height: 100%;

@@ -49,6 +49,7 @@
           </template>
         </ui-popover>
       </div>
+      <div class="px-1 pb-1"><update-button always /></div>
       <div v-if="isEditing" class="whitespace-nowrap px-2 pb-1 text-gray-100">
         <ui-toggle v-model="config.alwaysShow">{{
           t(":always_show")
@@ -80,6 +81,7 @@ import {
 import { registry } from "./widget-registry";
 import { Host } from "@/web/background/IPC";
 import Widget from "./Widget.vue";
+import UpdateButton from "@/web/ui/UpdateButton.vue";
 import { useI18nNs } from "@/web/i18n";
 
 export default defineComponent({
@@ -103,7 +105,7 @@ export default defineComponent({
       };
     },
   } satisfies WidgetSpec,
-  components: { Widget, UiToggle, UiPopover },
+  components: { Widget, UpdateButton, UiToggle, UiPopover },
   props: {
     config: {
       type: Object as PropType<WidgetMenu>,

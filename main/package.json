@@ -1,6 +1,6 @@
 {
   "name": "exile-will",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "dev": "node build/script.mjs",
@@ -62,5 +62,5 @@
     "electron-overlay-window@5.0.1": true,
     "electron@40.10.6": true
   },
-  "description": "Exile Will"
+  "description": "Exile Play"
 }

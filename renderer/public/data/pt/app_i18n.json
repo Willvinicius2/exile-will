@@ -1,4 +1,7 @@
 {
+  "craft": {
+    "hotkey": "Tela de craft"
+  },
   "please_wait": "Por favor, aguarde…",
   "choose_file": "Selecionar arquivo",
   "app_is_ready": "Pronto e funcionando em segundo plano",
@@ -248,6 +251,9 @@
     "delete": "excluir"
   },
   "updates": {
+    "update_to": "Atualizar para a {0}",
+    "update_hint": "Baixa do GitHub, instala e abre de novo sozinho",
+    "installing": "Atualizando…",
     "maybe_outdated": "Você pode estar usando uma versão desatualizada",
     "latest": "Você tem a versão mais recente",
     "error": "Erro ao verificar atualizações",
@@ -331,7 +337,7 @@
     "highest_volume": "Maior volume:"
   },
   "settings": {
-    "title": "Configurações - Exile Will",
+    "title": "Configurações - Exile Play",
     "language": "Idioma",
     "private_league": "ou Liga privada",
     "account_name": "Nome da conta",

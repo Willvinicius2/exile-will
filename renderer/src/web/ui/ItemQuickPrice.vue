@@ -60,7 +60,7 @@
 <script lang="ts">
 import { defineComponent, computed, PropType } from "vue";
 import { displayRounding } from "../background/Prices";
-import { ITEM_BY_REF, BaseType } from "@/assets/data";
+import { uniqueBase, BaseType } from "@/assets/data";
 import UiItemImg from "./UiItemImg.vue";
 
 export default defineComponent({
@@ -117,7 +117,7 @@ export default defineComponent({
       if (!props.itemBase) return "w-8 h-8";
 
       const base = props.itemBase.unique
-        ? ITEM_BY_REF("ITEM", props.itemBase.unique.base)![0]
+        ? uniqueBase(props.itemBase.unique)
         : props.itemBase;
 
       const width = base.w ?? 1;

@@ -7,6 +7,7 @@ import {
   BaseType,
   ITEM_BY_TRANSLATED,
   TRADE_ITEM_BY_REF,
+  uniqueBase,
   AUGMENT_DATA_BY_TRADE_ID,
   CATALYST_TYPES,
   CATALYST_TO_TAG,
@@ -336,6 +337,9 @@ function findInDatabase(item: ParserState) {
     }
   }
   if (!info?.length) {
+    info = newerThanItemList(item);
+  }
+  if (!info?.length) {
     // First attempt to find item in trade items data
     info = TRADE_ITEM_BY_REF({
       name: item.name,
@@ -356,9 +360,12 @@ function findInDatabase(item: ParserState) {
       info = uniqueInfo;
     } else if (item.baseType) {
       const baseInfo = ITEM_BY_TRANSLATED("ITEM", item.baseType);
-      if (baseInfo?.length) {
-        info = info.filter((info) => info.unique!.base === baseInfo[0].refName);
-      }
+      const base = baseInfo?.[0].refName ?? item.baseType;
+      const sameBase = info.filter((info) => info.unique!.base === base);
+      // known by name, but this version of it is newer than the list
+      info = sameBase.length
+        ? sameBase
+        : [{ ...info[0], unique: { ...info[0].unique, base } }];
     }
   }
   item.infoVariants = info;
@@ -372,12 +379,42 @@ function findInDatabase(item: ParserState) {
     if (item.info.craftable) {
       item.category = item.info.craftable.category;
     } else if (item.info.unique) {
-      item.category = ITEM_BY_REF(
-        "ITEM",
-        item.info.unique.base,
-      )![0].craftable!.category;
+      item.category = uniqueBase(item.info.unique).craftable?.category;
     }
   }
+}
+
+/**
+ * The trade site knows a new item from the day it is released, and takes the
+ * name the same way the game shows it. So a name that is missing from our list
+ * is still searched for, instead of being refused.
+ */
+function newerThanItemList(item: ParserState): BaseType[] | undefined {
+  if (item.rarity !== ItemRarity.Unique && item.rarity !== ItemRarity.Rare) {
+    return;
+  }
+  const raw = { icon: "%NOT_FOUND%", tags: [] };
+  const typeLine = item.baseType ?? item.name;
+  const base = (ITEM_BY_REF("ITEM", typeLine) ??
+    ITEM_BY_TRANSLATED("ITEM", typeLine))?.[0] ?? {
+    ...raw,
+    name: typeLine,
+    refName: typeLine,
+    namespace: "ITEM",
+    craftable: { category: ItemCategory.Unknown },
+  };
+  if (item.rarity === ItemRarity.Rare || item.isUnidentified) return [base];
+  // without a base type there is no telling if this is an item at all
+  if (!item.baseType) return;
+  return [
+    {
+      ...raw,
+      name: item.name,
+      refName: item.name,
+      namespace: "UNIQUE",
+      unique: { base: base.refName },
+    },
+  ];
 }
 
 function parseMap(section: string[], item: ParsedItem) {
@@ -1966,7 +2003,7 @@ function calcBasePercentile(item: ParsedItem) {
   performance.mark("calcBasePercentile");
   // use ref since we have ref from unique.base
   const info = item.info.unique
-    ? ITEM_BY_REF("ITEM", item.info.unique.base)![0].armour
+    ? uniqueBase(item.info.unique).armour
     : item.info.armour;
   if (!info) return;
 

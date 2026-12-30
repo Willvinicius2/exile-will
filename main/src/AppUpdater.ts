@@ -1,4 +1,3 @@
-import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import type { ServerEvents } from "./server";
 import type { UpdateInfo } from "../../ipc/types";
@@ -25,13 +24,13 @@ export class AppUpdater {
   }
 
   constructor(private server: ServerEvents) {
-    setInterval(this.check, 16 * 60 * 60 * 1000);
+    setInterval(this.check, 4 * 60 * 60 * 1000);
 
     this.server.onEventAnyClient("CLIENT->MAIN::user-action", ({ action }) => {
       if (action === "check-for-update") {
         this.check();
       } else if (action === "update-and-restart") {
-        autoUpdater.quitAndInstall(false);
+        autoUpdater.quitAndInstall(false, true);
       }
     });
 

@@ -22,7 +22,7 @@ module.exports = {
       rare: "#ffff77",
       unique: "#af6025",
 
-      // everything neutral in the app is a shade of violet
+      // everything neutral in the app is black with a hint of violet
       gray: {
         100: "#faf7ff",
         200: "#efe8fb",
@@ -30,9 +30,9 @@ module.exports = {
         400: "#c9b8e8",
         500: "#a893d1",
         600: "#7d67a8",
-        700: "#523a7d",
-        800: "#33215a",
-        900: "#1e1238",
+        700: "#3a2560",
+        800: "#1d112f",
+        900: "#0b0713",
       },
       red: {
         100: "#fff5f5",

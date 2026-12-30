@@ -5,6 +5,7 @@ import { HostConfig, ShortcutAction } from "@ipc/types";
 import type * as widget from "./overlay/widgets";
 import type { StashSearchWidget } from "./stash-search/widget";
 import type { ItemCheckWidget } from "./item-check/widget";
+import type { CraftWidget } from "./craft/widget";
 import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
@@ -719,6 +720,13 @@ function upgradeConfig(_config: Config): Config {
   compact.compactPrice ??= true;
   if (compact.hotkeyList === undefined) compact.hotkeyList = "E";
 
+  if (!config.widgets.some((w) => w.wmType === "craft")) {
+    config.widgets.push({
+      ...defaultConfig().widgets.find((w) => w.wmType === "craft")!,
+      wmId: Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1,
+    });
+  }
+
   /* eslint-enable */
 
   return config as unknown as Config;
@@ -798,6 +806,13 @@ function getConfigForHost(): HostConfig {
     actions.push({
       shortcut: itemCheck.hotkey,
       action: { type: "copy-item", target: "item-check", focusOverlay: true },
+    });
+  }
+  const craft = AppConfig<CraftWidget>("craft");
+  if (craft?.hotkey) {
+    actions.push({
+      shortcut: craft.hotkey,
+      action: { type: "copy-item", target: "craft", focusOverlay: true },
     });
   }
   const library = AppConfig("library") as LibraryWidget;

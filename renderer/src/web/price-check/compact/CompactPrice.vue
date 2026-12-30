@@ -11,11 +11,13 @@
         :title="title"
         :rarity="item?.rarity"
         :choices="choices"
+        :possible="possible"
         :rows="view.rows ?? []"
         :empty-text="searching ? 'Procurando no mercado…' : 'Nenhum anúncio'"
         :searching="searching"
         :updated-at="view.updatedAt"
         :has-more="hasMore"
+        :can-craft="canCraft"
         :site-url="view.siteUrl"
         :has-buyout-filter="!isExchange"
         :check-count="checkCount"
@@ -24,6 +26,7 @@
         @refresh="searchAgain($event)"
         @more="loadMore"
         @close="emit('close')"
+        @craft="openCraft"
       >
         <template #price>
           <span v-if="view.price" :class="$style.panelPrice">
@@ -104,6 +107,13 @@ import {
   sellerPrices,
   shouldCompareMods,
 } from "./estimate";
+import {
+  possibleUniques,
+  resolveUnidentified,
+  unidentifiedSteps,
+} from "./unidentified";
+import { Host } from "@/web/background/IPC";
+import { whyNot } from "@/web/craft/item";
 import MarketPanel from "./MarketPanel.vue";
 import { panelRect, placeNextToMouse } from "./panel";
 import { currencyTag } from "./currency";
@@ -168,9 +178,16 @@ const checkCount = shallowRef(0);
 let isRefreshing = false;
 let seenIds = new Set<string>();
 
+/** The item that is searched for, which can be more than the game tells. */
+const checked = shallowRef<ParsedItem | null>(null);
+const possible = shallowRef<Array<{ name: string; price?: string }>>([]);
+
 watch(
   () => [props.item, props.errorText, props.showList] as const,
-  ([item, errorText]) => {
+  ([found, errorText]) => {
+    const item = found && resolveUnidentified(found);
+    checked.value = item;
+    possible.value = [];
     checkId += 1;
     checkCount.value += 1;
     choices.value = [];
@@ -219,6 +236,7 @@ async function check(item: ParsedItem, id: number) {
     if (needsAverages) await averages;
     if (!isCurrent()) return;
 
+    listPossible(item);
     known = knownPrice(item);
     if (known) show(known);
     if (known && !(props.showList && known.price)) return;
@@ -240,7 +258,7 @@ async function check(item: ParsedItem, id: number) {
  * @param opts.quiet leaves everything on screen until there is an answer
  */
 async function searchAgain(opts?: { quiet: boolean }) {
-  const { item } = props;
+  const item = checked.value;
   if (!item || searching.value) return;
   const quiet = opts?.quiet ?? false;
   if (quiet && isRefreshing) return;
@@ -332,13 +350,7 @@ async function waitForPrices() {
 /** Currency, uniques, gems etc. have one price for every copy of the item. */
 function knownPrice(item: ParsedItem): View | null {
   if (isValuableBasetype(item) || !poeninja.xchgRate.value) return null;
-  if (
-    item.rarity === ItemRarity.Unique &&
-    item.isUnidentified &&
-    !item.info.unique
-  ) {
-    return { text: "Identifique o item" };
-  }
+  if (possible.value.length) return null;
 
   const query = getDetailsId(item);
   const entry = query && poeninja.findPriceByQuery(query);
@@ -356,8 +368,34 @@ function knownPrice(item: ParsedItem): View | null {
   return {
     price: each,
     approx: item.rarity === ItemRarity.Unique,
-    detail: item.rarity === ItemRarity.Unique ? "média do único" : undefined,
+    detail:
+      item.rarity !== ItemRarity.Unique
+        ? undefined
+        : item.isUnidentified
+          ? `média de ${item.info.name}`
+          : "média do único",
   };
+}
+
+/** Which uniques it can be, the most expensive one first. */
+function listPossible(item: ParsedItem) {
+  possible.value = possibleUniques(item)
+    .map((unique) => {
+      const entry = poeninja.findPriceByQuery({
+        ns: unique.namespace,
+        name: unique.refName,
+        variant: unique.unique!.base,
+      });
+      const price = entry && poeninja.autoCurrency(entry.primaryValue);
+      return {
+        name: unique.name,
+        value: entry?.primaryValue ?? -1,
+        price: price
+          ? `~${displayRounding(price.min, true)} ${shortName(price)}`
+          : undefined,
+      };
+    })
+    .sort((a, b) => b.value - a.value);
 }
 
 /** Stackable items are sold on the exchange, not in the item search. */
@@ -440,12 +478,19 @@ async function searchTrade(
   choices.value = modChoices(preset.stats, compareMods);
   const total = enabledMods().length;
   const steps = compareMods
-    ? matchSteps(total, props.showList ? "list" : "price")
-    : [total];
+    ? matchSteps(total, props.showList ? "list" : "price").map((matching) => ({
+        matching,
+        filters: preset.filters,
+      }))
+    : unidentifiedSteps(item, preset.filters).map((filters) => ({
+        matching: total,
+        filters,
+      }));
 
   let best = false;
-  for (const matching of steps) {
+  for (const { matching, filters: wanted } of steps) {
     needed.value = matching;
+    filters = wanted;
     let found: { total: number } | null;
     try {
       found = await searchOnce(item, matching, isCurrent, show, {
@@ -467,11 +512,14 @@ async function searchTrade(
       show({ ...known, detail: "nenhum à venda agora" });
       return;
     }
+    const names = possible.value.map((unique) => unique.name);
     show({
-      text: "Nenhum parecido à venda",
-      detail: widget.value.hotkeyLocked
-        ? `${widget.value.hotkeyLocked} abre a busca completa`
-        : undefined,
+      text: names.length ? "Nenhum sem identificar" : "Nenhum parecido à venda",
+      detail: names.length
+        ? `Pode ser ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`
+        : widget.value.hotkeyLocked
+          ? `${widget.value.hotkeyLocked} abre a busca completa`
+          : undefined,
     });
   }
 }
@@ -550,7 +598,11 @@ async function searchOnce(
   if (!range && !forSale.length) return null;
   const total = enabledMods().length;
   const mods =
-    shouldCompareMods(item) && total ? `${matching} de ${total} mods · ` : "";
+    shouldCompareMods(item) && total
+      ? `${matching} de ${total} mods · `
+      : filters!.unidentified && !filters!.unidentified.disabled
+        ? "sem identificar · "
+        : "";
   show({
     ...(range ? rangePrice(range) : cheapest(forSale[0])),
     rows: props.showList ? markNew(forSale.map(toRow), opts.quiet) : undefined,
@@ -583,13 +635,14 @@ watch(
   () => poeninja.xchgRate.value,
   () => {
     const { rows, price, isUnconverted } = view.value;
-    if (!props.showList || !props.item || !rows?.length) return;
+    if (!props.showList || !checked.value || !rows?.length) return;
+    listPossible(checked.value);
     if (price && !isUnconverted) return;
     const found = lastSearch.value;
     const range = found && priceRange(sellerPrices(found.listings, toDivine));
     view.value = {
       ...view.value,
-      ...(range ? rangePrice(range) : knownPrice(props.item)),
+      ...(range ? rangePrice(range) : knownPrice(checked.value)),
       isUnconverted: !range && isUnconverted,
       detail: view.value.detail,
       rows: found
@@ -645,6 +698,12 @@ function secondsToWait(error: Error): number {
 function errorView(message: string): View {
   const seconds = secondsToWait(new Error(message));
   if (seconds) return waitView(seconds);
+  if (/unknown item/i.test(message)) {
+    return {
+      text: "Fora do trade",
+      detail: "O trade oficial ainda não conhece este item",
+    };
+  }
   return { text: "Erro no trade", detail: message.slice(0, 60) };
 }
 
@@ -715,7 +774,22 @@ const panelStyle = computed(() => {
   };
 });
 
-const title = computed(() => props.item?.info.name ?? "");
+const canCraft = computed(
+  () => props.item !== null && whyNot(props.item) === null,
+);
+function openCraft() {
+  Host.selfDispatch({
+    name: "MAIN->CLIENT::item-text",
+    payload: {
+      target: "craft",
+      clipboard: props.item!.rawText,
+      position: props.position,
+      focusOverlay: true,
+    },
+  });
+}
+
+const title = computed(() => checked.value?.info.name ?? "");
 </script>
 
 <style lang="postcss" module>
@@ -729,10 +803,10 @@ const title = computed(() => props.item?.info.name ?? "");
 .price,
 .detail {
   text-shadow:
-    0 0 3px #12071f,
-    0 0 3px #12071f,
-    0 0 6px #12071f,
-    0 0 8px #12071f,
+    0 0 3px #09050f,
+    0 0 3px #09050f,
+    0 0 6px #09050f,
+    0 0 8px #09050f,
     0 0 18px #7c3aed;
 }
 
@@ -771,6 +845,6 @@ const title = computed(() => props.item?.info.name ?? "");
 .currency {
   height: 2rem;
   width: 2rem;
-  filter: drop-shadow(0 0 3px #12071f);
+  filter: drop-shadow(0 0 3px #09050f);
 }
 </style>

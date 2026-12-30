@@ -4,7 +4,7 @@ publish:
   owner: "Willvinicius2"
   repo: "exile-will"
   releaseType: "release"
-productName: "Exile Will"
+productName: "Exile Play"
 npmRebuild: false
 toolsets:
   appimage: 1.0.3
@@ -25,10 +25,13 @@ nsis:
   perMachine: false
   runAfterFinish: true
   createDesktopShortcut: "always"
-  shortcutName: "Exile Will"
+  shortcutName: "Exile Play"
   # no version in the name, so the download link never changes
-  artifactName: "Exile-Will-Setup.${ext}"
+  artifactName: "Exile-Play-Setup.${ext}"
 win:
+  # the installer closes the running program by this name, also when it comes
+  # from a version that was still called Exile Will
+  executableName: "Exile Will"
   target:
     - "nsis"
 linux:

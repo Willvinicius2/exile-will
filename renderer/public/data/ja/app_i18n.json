@@ -1,4 +1,7 @@
 {
+  "craft": {
+    "hotkey": "Craft screen"
+  },
   "please_wait": "しばらくお待ちください…",
   "choose_file": "ファイルを選択してください",
   "app_is_ready": "準備が整いバックグラウンドで実行中です",
@@ -230,6 +233,9 @@
     "delete": "削除"
   },
   "updates": {
+    "update_to": "{0} に更新",
+    "update_hint": "新しいバージョンをインストールして再起動します",
+    "installing": "更新中…",
     "maybe_outdated": "バージョンが古い可能性があります",
     "latest": "最新バージョンです",
     "error": "アップデートの確認中にエラーが発生しました",

@@ -1,4 +1,7 @@
 {
+  "craft": {
+    "hotkey": "Craft screen"
+  },
   "please_wait": "Por favor, espera…",
   "choose_file": "Seleccionar archivo",
   "app_is_ready": "Listo y funcionando en segundo plano",
@@ -256,6 +259,9 @@
     "delete": "eliminar"
   },
   "updates": {
+    "update_to": "Actualizar a {0}",
+    "update_hint": "Instala la nueva versión y vuelve a abrirse",
+    "installing": "Actualizando…",
     "maybe_outdated": "Puede que tengas una versión desactualizada",
     "latest": "Tienes la última versión",
     "error": "Error al comprobar actualizaciones",

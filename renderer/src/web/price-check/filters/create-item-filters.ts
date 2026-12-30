@@ -2,7 +2,7 @@ import type { ItemFilters } from "./interfaces";
 import { ParsedItem, ItemCategory, ItemRarity } from "@/parser";
 import { tradeTag } from "../trade/common";
 import { ModifierType } from "@/parser/modifiers";
-import { BaseType, ITEM_BY_REF } from "@/assets/data";
+import { BaseType, ITEM_BY_REF, uniqueBase } from "@/assets/data";
 import { CATEGORY_TO_TRADE_ID } from "../trade/pathofexile-trade";
 import {
   ARMOUR,
@@ -139,7 +139,7 @@ export function createFilters(
       filters.searchExact = {
         name: item.info.name,
         nameTrade: t(opts, item.info),
-        baseTypeTrade: t(opts, ITEM_BY_REF("ITEM", item.info.unique.base)![0]),
+        baseTypeTrade: t(opts, uniqueBase(item.info.unique)),
       };
     } else {
       filters.searchExact = {
@@ -196,7 +196,7 @@ export function createFilters(
     filters.searchExact = {
       name: item.info.name,
       nameTrade: t(opts, item.info),
-      baseTypeTrade: t(opts, ITEM_BY_REF("ITEM", item.info.unique.base)![0]),
+      baseTypeTrade: t(opts, uniqueBase(item.info.unique)),
     };
   } else {
     filters.searchExact = {
@@ -458,11 +458,16 @@ export function createFilters(
         value: item.unidentifiedTier,
         disabled: item.unidentifiedTier < 5,
       };
-    } else {
+    }
+    if (!item.unidentifiedTier || item.rarity === ItemRarity.Unique) {
       filters.unidentified = {
         value: true,
         disabled: item.rarity !== ItemRarity.Unique,
       };
+    }
+    if (item.rarity === ItemRarity.Unique && !item.info.unique) {
+      // otherwise it also finds rares with the same base type
+      filters.rarity = { value: "unique", disabled: false };
     }
   }
 

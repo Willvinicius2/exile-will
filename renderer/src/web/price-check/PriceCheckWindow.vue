@@ -156,6 +156,7 @@ import { useI18n } from "vue-i18n";
 import UiErrorBox from "@/web/ui/UiErrorBox.vue";
 import UiPopover from "@/web/ui/Popover.vue";
 import CheckedItem from "./CheckedItem.vue";
+import { APP_NAME } from "@/web/app";
 import BackgroundInfo from "./BackgroundInfo.vue";
 import { MainProcess, Host } from "@/web/background/IPC";
 import { usePoeninja } from "../background/Prices";
@@ -397,7 +398,7 @@ export default defineComponent({
     );
 
     const leagues = useLeagues();
-    const title = computed(() => leagues.selectedId.value || "Exile Will");
+    const title = computed(() => leagues.selectedId.value || APP_NAME);
     const stableOrbCost = computed(() =>
       xchgRate.value ? Math.round(xchgRate.value) : null,
     );

@@ -1,6 +1,7 @@
 import { readonly, shallowRef } from "vue";
 import { createGlobalState } from "@vueuse/core";
 import { Host } from "@/web/background/IPC";
+import { poeWebApi } from "@/web/Config";
 
 // from Prices.ts, but longer periods since maybe would slowdown ui more
 const RETRY_INTERVAL_MS = 30 * 60 * 1000; // 30 min, try to get new stuff
@@ -27,6 +28,8 @@ interface TradeStat {
   text: string;
 }
 
+const REF_ENDPOINT = "www.pathofexile.com";
+
 export const useTradeData = createGlobalState(() => {
   let lastUpdateTime = 0;
   let downloadController: AbortController | undefined;
@@ -41,21 +44,19 @@ export const useTradeData = createGlobalState(() => {
   const statData = shallowRef<Map<string, { [type: string]: string[] }>>(
     new Map(),
   );
+  /** names of the uniques by base type, in the language of the trade site */
+  const uniquesByBase = shallowRef<Map<string, string[]>>(new Map());
 
-  async function loadStatData(): Promise<
-    [Map<string, Record<string, string[]>>, Set<string>]
-  > {
+  async function loadStatData(
+    endpoint: string,
+  ): Promise<[Map<string, Record<string, string[]>>, Set<string>]> {
     if (!downloadController) {
       throw new Error("download controller not initialized");
     }
 
-    const response = await Host.proxy(
-      // don't use `getTradeEndpoint` since we want ref items, not translated
-      `www.pathofexile.com/api/trade2/data/stats`,
-      {
-        signal: downloadController.signal,
-      },
-    );
+    const response = await Host.proxy(`${endpoint}/api/trade2/data/stats`, {
+      signal: downloadController.signal,
+    });
     const resText = await response.text();
     const tradeStatsProcessingTime = performance.now();
 
@@ -94,18 +95,14 @@ export const useTradeData = createGlobalState(() => {
     return [outStatData, statDataSet];
   }
 
-  async function loadItemData() {
+  async function loadItemData(endpoint: string) {
     if (!downloadController) {
       throw new Error("download controller not initialized");
     }
 
-    const response = await Host.proxy(
-      // don't use `getTradeEndpoint` since we want ref items, not translated
-      `www.pathofexile.com/api/trade2/data/items`,
-      {
-        signal: downloadController.signal,
-      },
-    );
+    const response = await Host.proxy(`${endpoint}/api/trade2/data/items`, {
+      signal: downloadController.signal,
+    });
     const resText = await response.text();
     const tradeItemsProcessingTime = performance.now();
 
@@ -114,9 +111,15 @@ export const useTradeData = createGlobalState(() => {
     };
 
     const outItemData = new Set<string>();
+    const outUniques = new Map<string, string[]>();
 
     for (const category of rawItemData.result) {
-      for (const { type, text } of category.entries) {
+      for (const { type, text, name, flags } of category.entries) {
+        if (name && type && flags?.unique && name !== "INCOMPLETE") {
+          const names = outUniques.get(type) ?? [];
+          if (!names.includes(name)) names.push(name);
+          outUniques.set(type, names);
+        }
         if (type) {
           outItemData.add(type);
         }
@@ -131,7 +134,26 @@ export const useTradeData = createGlobalState(() => {
       end: performance.now(),
     });
 
-    return outItemData;
+    return { names: outItemData, uniques: outUniques };
+  }
+
+  /**
+   * The names and the modifiers as the game shows them. Without these, whatever
+   * is newer than this program is only recognised by players in English.
+   */
+  async function loadTranslated() {
+    const endpoint = poeWebApi();
+    if (endpoint === REF_ENDPOINT) return null;
+    try {
+      const [items, stats] = await Promise.all([
+        loadItemData(endpoint),
+        loadStatData(endpoint),
+      ]);
+      return { items, stats };
+    } catch (e) {
+      console.warn(e);
+      return null;
+    }
   }
 
   async function load(force: boolean = false) {
@@ -156,15 +178,29 @@ export const useTradeData = createGlobalState(() => {
       downloadController = new AbortController();
 
       // grab the data
-      const [outItemData, outStatTuple] = await Promise.all([
-        loadItemData(),
-        loadStatData(),
+      const [outItems, outStatTuple, translated] = await Promise.all([
+        loadItemData(REF_ENDPOINT),
+        loadStatData(REF_ENDPOINT),
+        loadTranslated(),
       ]);
+      const outItemData = outItems.names;
+      if (translated) {
+        for (const name of translated.items.names) outItemData.add(name);
+        for (const [text, ids] of translated.stats[0]) {
+          if (!outStatTuple[0].has(text)) outStatTuple[0].set(text, ids);
+        }
+      }
+      const outUniques = (translated?.items ?? outItems).uniques;
 
       foundItems = outItemData.size - itemData.value.size;
       foundStats = outStatTuple[1].size - statDataSet.value.size;
       // don't regress
-      if (foundItems > 0 && foundStats > 0) {
+      if (
+        foundItems >= 0 &&
+        foundStats >= 0 &&
+        (foundItems > 0 || foundStats > 0)
+      ) {
+        uniquesByBase.value = outUniques;
         itemData.value = outItemData;
         statData.value = outStatTuple[0];
         statDataSet.value = outStatTuple[1];
@@ -200,6 +236,7 @@ export const useTradeData = createGlobalState(() => {
     error,
     expressInterest,
     tradeItemData: readonly(itemData),
+    uniquesByBase: readonly(uniquesByBase),
     tradeStatData: readonly(statData),
     tradeStatDataSet: readonly(statDataSet),
     load,

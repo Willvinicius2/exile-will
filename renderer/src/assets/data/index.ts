@@ -58,6 +58,19 @@ export let ITEM_BY_REF: (
   ns: BaseType["namespace"],
   name: string,
 ) => BaseType[] | undefined = () => undefined;
+/** Base type of an unique, even when it is newer than the item list. */
+export function uniqueBase(unique: { base: string }): BaseType {
+  return (
+    ITEM_BY_REF("ITEM", unique.base)?.[0] ?? {
+      name: unique.base,
+      refName: unique.base,
+      namespace: "ITEM",
+      icon: "%NOT_FOUND%",
+      tags: [],
+    }
+  );
+}
+
 export let ITEMS_ITERATOR: (
   includes: string,
   andIncludes?: string[],
@@ -91,6 +104,11 @@ export let TRADE_ITEM_BY_REF: (
   },
   forceCraftable?: boolean,
 ) => BaseType[] | undefined = () => undefined;
+
+/** Names of the uniques the trade site has for a base type. */
+export let TRADE_UNIQUES_BY_BASE: (
+  baseType: string,
+) => readonly string[] = () => [];
 
 export let TRADE_STAT_BY_STAT_ID: (tradeId: string) => boolean = () => false;
 export let TRADE_STAT_BY_MATCH_STR: (
@@ -640,6 +658,11 @@ async function loadTradeData() {
     }
 
     return base ? [base] : undefined;
+  };
+
+  TRADE_UNIQUES_BY_BASE = function (baseType: string) {
+    trade.expressInterest();
+    return trade.uniquesByBase.value.get(baseType) ?? [];
   };
 
   TRADE_STAT_BY_STAT_ID = function (tradeId: string) {

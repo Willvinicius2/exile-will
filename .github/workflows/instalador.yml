@@ -34,7 +34,15 @@ jobs:
         working-directory: main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Manter o link de download com o nome antigo
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          cp main/dist/Exile-Play-Setup.exe Exile-Will-Setup.exe
+          gh release upload "$GITHUB_REF_NAME" Exile-Will-Setup.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v7
         with:
           name: instalador
-          path: main/dist/Exile-Will-Setup.exe
+          path: main/dist/Exile-Play-Setup.exe
