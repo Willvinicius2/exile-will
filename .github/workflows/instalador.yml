@@ -18,12 +18,12 @@ jobs:
           node-version: 24
       - run: npm ci
         working-directory: renderer
+      - run: npm ci
+        working-directory: main
       - run: npm run build
         working-directory: renderer
       - run: npx vitest run
         working-directory: renderer
-      - run: npm ci
-        working-directory: main
       - run: npm run build
         working-directory: main
       - run: npx electron-builder build --win --publish ${{ github.ref_type == 'tag' && 'always' || 'never' }}

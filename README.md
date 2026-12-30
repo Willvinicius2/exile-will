@@ -52,8 +52,9 @@ Em Configurações do Windows > Aplicativos > Exile Will.
 ## Para quem programa
 
 ```sh
+(cd main && npm ci)
 cd renderer && npm ci && npm run build
-cd ../main && npm ci && npm run build
+cd ../main && npm run build
 npx electron-builder build --win --publish never
 ```
 
