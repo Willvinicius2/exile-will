@@ -1,0 +1,689 @@
+<template>
+  <div class="pointer-events-none absolute inset-0 overflow-hidden">
+    <div
+      v-if="showList"
+      class="pointer-events-auto absolute"
+      :style="panelStyle"
+    >
+      <market-panel
+        v-model:needed="needed"
+        v-model:buyout-only="buyoutOnly"
+        :title="title"
+        :rarity="item?.rarity"
+        :choices="choices"
+        :rows="view.rows ?? []"
+        :empty-text="searching ? 'Procurando no mercado…' : 'Nenhum anúncio'"
+        :searching="searching"
+        :updated-at="view.updatedAt"
+        :has-more="hasMore"
+        :site-url="view.siteUrl"
+        :has-buyout-filter="!isExchange"
+        :gamepad="fromGamepad"
+        @search="searchAgain()"
+        @refresh="searchAgain($event)"
+        @more="loadMore"
+        @close="emit('close')"
+      >
+        <template #price>
+          <span v-if="view.price" :class="$style.panelPrice">
+            <span v-if="view.approx">~</span>{{ priceText }}
+            <img :src="currencyImg" class="ml-2 h-8 w-8" />
+          </span>
+          <span v-else :class="$style.panelText">{{ view.text }}</span>
+        </template>
+        <template #detail>{{ view.detail }}</template>
+      </market-panel>
+    </div>
+    <div
+      v-else
+      ref="labelEl"
+      class="absolute whitespace-nowrap"
+      :style="labelStyle"
+    >
+      <div :class="$style.price">
+        <template v-if="view.price">
+          <span v-if="view.approx">~</span>
+          <span>{{ priceText }}</span>
+          <img :src="currencyImg" :class="$style.currency" />
+        </template>
+        <span v-else>{{ view.text }}</span>
+      </div>
+      <div v-if="view.detail" :class="$style.detail">{{ view.detail }}</div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onUnmounted,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+} from "vue";
+import type { ParsedItem } from "@/parser";
+import { ItemRarity } from "@/parser";
+import { AppConfig } from "@/web/Config";
+import {
+  CurrencyValue,
+  displayRounding,
+  usePoeninja,
+} from "@/web/background/Prices";
+import { useLeagues } from "@/web/background/Leagues";
+import type { PriceCheckWidget } from "@/web/overlay/interfaces";
+import type { ItemFilters } from "../filters/interfaces";
+import { createPresets } from "../filters/create-presets";
+import {
+  getCurrencyDetailsId,
+  getDetailsId,
+  isValuableBasetype,
+} from "../trends/getDetailsId";
+import {
+  PricingResult,
+  requestResults,
+  requestTradeResultList,
+  SearchResult,
+} from "../trade/pathofexile-trade";
+import { getTradeEndpoint, tradeTag } from "../trade/common";
+import { execBulkSearch } from "../trade/pathofexile-bulk";
+import {
+  createSimilarRequest,
+  ENOUGH_LISTINGS,
+  matchSteps,
+  modChoices,
+  priceRange,
+  sellerPrices,
+  shouldCompareMods,
+} from "./estimate";
+import MarketPanel from "./MarketPanel.vue";
+import { panelRect, placeNextToMouse } from "./panel";
+import { CURRENCY_IMG, ModChoice, Row } from "./types";
+
+interface View {
+  price?: CurrencyValue;
+  approx?: boolean;
+  text?: string;
+  detail?: string;
+  rows?: Row[];
+  siteUrl?: string;
+  /** when the trade site answered */
+  updatedAt?: number;
+}
+
+const props = defineProps<{
+  item: ParsedItem | null;
+  errorText?: string;
+  position: { x: number; y: number };
+  showList?: boolean;
+  fromGamepad?: boolean;
+}>();
+
+const emit = defineEmits<{ (e: "close"): void }>();
+
+/** The trade site sends the details of 10 listings at a time. */
+const PAGE = 10;
+const LIST_ROWS = 20;
+const PRICES_TIMEOUT_MS = 6000;
+/** Short waits are done here, longer ones are left to the player. */
+const MAX_WAIT_S = 8;
+/** The list has a countdown, so it can wait for the whole minute. */
+const MAX_LIST_WAIT_S = 65;
+
+const leagues = useLeagues();
+const poeninja = usePoeninja();
+const widget = computed(() => AppConfig<PriceCheckWidget>("price-check")!);
+
+const view = shallowRef<View>({});
+const searching = shallowRef(false);
+const choices = ref<ModChoice[]>([]);
+const needed = shallowRef(0);
+const buyoutOnly = shallowRef(true);
+const isExchange = shallowRef(false);
+/** Everything the last search found, only a part of it is on screen. */
+const lastSearch = shallowRef<{
+  id: string;
+  ids: string[];
+  listings: PricingResult[];
+} | null>(null);
+let filters: ItemFilters | null = null;
+let checkId = 0;
+let seenIds = new Set<string>();
+
+watch(
+  () => [props.item, props.errorText, props.showList] as const,
+  ([item, errorText]) => {
+    checkId += 1;
+    choices.value = [];
+    searching.value = false;
+    lastSearch.value = null;
+    seenIds = new Set();
+    buyoutOnly.value = widget.value.listingType !== "available";
+    isExchange.value = Boolean(item && props.showList && tradeTag(item));
+    if (item) {
+      check(item, checkId);
+    } else {
+      view.value = { text: errorText || "Item não reconhecido" };
+    }
+  },
+  { immediate: true },
+);
+
+onUnmounted(() => {
+  checkId += 1;
+});
+
+async function check(item: ParsedItem, id: number) {
+  const isCurrent = () => id === checkId;
+  const show = (value: View) => {
+    if (isCurrent()) view.value = value;
+  };
+  show({ text: "…" });
+  let known: View | null = null;
+  searching.value = true;
+
+  try {
+    if (!leagues.selectedId.value) await leagues.load();
+    if (!leagues.selectedId.value) {
+      show({ text: "Sem conexão com o trade", detail: "Tente de novo" });
+      return;
+    }
+    // listings have their own price, so they never wait for the averages
+    const needsAverages = !props.showList && !shouldCompareMods(item);
+    const averages = waitForPrices();
+    if (needsAverages) await averages;
+    if (!isCurrent()) return;
+
+    known = knownPrice(item);
+    if (known) show(known);
+    if (known && !(props.showList && known.price)) return;
+
+    if (isExchange.value) {
+      await listExchange(item, show);
+    } else {
+      await searchTrade(item, known, isCurrent, show);
+    }
+  } catch (e) {
+    show(withKnown(known, errorView((e as Error).message)));
+  } finally {
+    if (isCurrent()) searching.value = false;
+  }
+}
+
+/**
+ * The player changed what to compare by, or wants the newest listings.
+ * @param opts.quiet leaves everything on screen until there is an answer
+ */
+async function searchAgain(opts?: { quiet: boolean }) {
+  const { item } = props;
+  if (!item || searching.value) return;
+  if (!filters && !isExchange.value) return;
+  checkId += 1;
+  const id = checkId;
+  const before = view.value;
+  const isCurrent = () => id === checkId;
+  const show = (value: View) => {
+    if (isCurrent()) view.value = value;
+  };
+  const quiet = opts?.quiet ?? false;
+  if (!quiet) searching.value = true;
+  try {
+    if (isExchange.value) {
+      await listExchange(item, show);
+      return;
+    }
+    filters!.trade.listingType = buyoutOnly.value ? "securable" : "available";
+    const matching = needed.value;
+    const found = await searchOnce(item, matching, isCurrent, show, { quiet });
+    if (!found) show({ text: "Ninguém vendendo assim", updatedAt: Date.now() });
+  } catch (e) {
+    if (quiet) return;
+    show({ ...before, ...withKnown(before, errorView((e as Error).message)) });
+  } finally {
+    if (isCurrent()) searching.value = false;
+  }
+}
+
+const hasMore = computed(() => {
+  const search = lastSearch.value;
+  return Boolean(search && search.listings.length < search.ids.length);
+});
+
+let loadingMore = false;
+async function loadMore() {
+  const search = lastSearch.value;
+  if (!search || !hasMore.value || loadingMore || searching.value) return;
+  loadingMore = true;
+  try {
+    const from = search.listings.length;
+    const listings = await requestResults(
+      search.id,
+      search.ids.slice(from, from + PAGE),
+      { accountName: AppConfig().accountName },
+    );
+    if (lastSearch.value !== search) return;
+    // sold listings are not in the answer, but they have to be skipped too
+    search.ids.splice(from, PAGE, ...listings.map((l) => l.id));
+    search.listings.push(...listings);
+    triggerRef(lastSearch);
+    const all = search.listings.filter(isForSale).map(toRow);
+    view.value = { ...view.value, rows: all };
+  } catch (e) {
+    console.warn(e);
+  } finally {
+    loadingMore = false;
+  }
+}
+
+/** A failed search must not hide the price that is already on screen. */
+function withKnown(known: View | null, problem: View): View {
+  return known?.price ? { ...known, detail: problem.text } : problem;
+}
+
+async function waitForPrices() {
+  poeninja.queuePricesFetch();
+  const deadline = Date.now() + PRICES_TIMEOUT_MS;
+  while (!poeninja.xchgRate.value && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** Currency, uniques, gems etc. have one price for every copy of the item. */
+function knownPrice(item: ParsedItem): View | null {
+  if (isValuableBasetype(item) || !poeninja.xchgRate.value) return null;
+  if (
+    item.rarity === ItemRarity.Unique &&
+    item.isUnidentified &&
+    !item.info.unique
+  ) {
+    return { text: "Identifique o item" };
+  }
+
+  const query = getDetailsId(item);
+  const entry = query && poeninja.findPriceByQuery(query);
+  if (!entry) return null;
+
+  const count = item.stackSize?.value ?? 1;
+  const isDivine = item.info.refName === "Divine Orb";
+  const each = poeninja.autoCurrency(entry.primaryValue, isDivine);
+  if (count > 1) {
+    return {
+      price: poeninja.autoCurrency(entry.primaryValue * count),
+      detail: `${count} × ${displayRounding(each.min, true)} ${shortName(each)}`,
+    };
+  }
+  return {
+    price: each,
+    approx: item.rarity === ItemRarity.Unique,
+    detail: item.rarity === ItemRarity.Unique ? "média do único" : undefined,
+  };
+}
+
+/** Stackable items are sold on the exchange, not in the item search. */
+async function listExchange(item: ParsedItem, show: (value: View) => void) {
+  const { filters } = itemPreset(item);
+  filters.trade.listingType = "online";
+  if (filters.stackSize) filters.stackSize.disabled = true;
+
+  const have = ["divine", "exalted", "chaos"].filter(
+    (tag) => tag !== tradeTag(item),
+  );
+  const found = await execBulkSearch(item, filters, have, {
+    accountName: AppConfig().accountName,
+    fresh: true,
+  });
+  const rows = found
+    .flatMap((group) =>
+      (group?.listed ?? []).map((offer) => {
+        const each = offer.exchangeAmount / offer.itemAmount;
+        return { offer, currency: group!.haveTag, each };
+      }),
+    )
+    .map((row) => ({ ...row, value: toDivine(row.currency, row.each) }))
+    .sort((a, b) => (a.value ?? 1e9) - (b.value ?? 1e9))
+    .slice(0, LIST_ROWS)
+    .map<Row>(({ offer, currency, each, value }) => ({
+      id: `${offer.id}${currency}`,
+      amount: displayRounding(each, true),
+      currency,
+      indexed: offer.indexed,
+      value,
+      seller: offer.accountName,
+      stock: offer.stock,
+    }));
+  show({
+    ...(knownPrice(item) ?? {
+      text: rows.length ? "No mercado" : "Ninguém vendendo",
+    }),
+    rows: markNew(rows),
+    updatedAt: Date.now(),
+  });
+}
+
+function itemPreset(item: ParsedItem) {
+  const { presets, active } = createPresets(item, {
+    league: leagues.selectedId.value!,
+    collapseListings: "api",
+    activateStockFilter: false,
+    searchStatRange: Math.max(15, widget.value.searchStatRange),
+    useEn: AppConfig().preferredTradeSite === "www",
+    currency: null,
+    listingType: widget.value.listingType,
+    defaultAllSelected: false,
+  });
+  return presets.find((p) => p.id === active)!;
+}
+
+async function searchTrade(
+  item: ParsedItem,
+  known: View | null,
+  isCurrent: () => boolean,
+  show: (value: View) => void,
+) {
+  const compareMods = shouldCompareMods(item);
+  const preset = itemPreset(item);
+  filters = preset.filters;
+  choices.value = modChoices(preset.stats, compareMods);
+  const total = enabledMods().length;
+  const steps = compareMods ? matchSteps(total) : [total];
+
+  let best = false;
+  for (const matching of steps) {
+    needed.value = matching;
+    let found: { total: number } | null;
+    try {
+      found = await searchOnce(item, matching, isCurrent, show, {
+        known: best ? null : known,
+      });
+    } catch (e) {
+      // a looser search is only a bonus once there is a price
+      if (best) return;
+      throw e;
+    }
+    if (!isCurrent()) return;
+    best ||= found !== null;
+    if (found && found.total >= ENOUGH_LISTINGS) return;
+  }
+
+  if (!best) {
+    if (known) {
+      show({ ...known, detail: "nenhum à venda agora" });
+      return;
+    }
+    show({
+      text: "Nenhum parecido à venda",
+      detail: widget.value.hotkeyLocked
+        ? `${widget.value.hotkeyLocked} abre a busca completa`
+        : undefined,
+    });
+  }
+}
+
+function enabledMods() {
+  return choices.value.filter((c) => c.enabled && !c.isProperty);
+}
+
+/** @returns null when there is nothing to show for this search */
+async function searchOnce(
+  item: ParsedItem,
+  matching: number,
+  isCurrent: () => boolean,
+  show: (value: View) => void,
+  opts: { known?: View | null; quiet?: boolean },
+): Promise<{ total: number } | null> {
+  const league = leagues.selectedId.value!;
+  const stats = choices.value.filter((c) => c.enabled).map((c) => c.stat);
+  const request = createSimilarRequest(filters!, stats, item, matching);
+  // the list is asked for to see what is for sale at this moment
+  const fresh = Boolean(props.showList);
+
+  let found: SearchResult;
+  try {
+    found = await requestTradeResultList(request, league, { fresh });
+  } catch (e) {
+    const seconds = secondsToWait(e as Error);
+    const longest = props.showList ? MAX_LIST_WAIT_S : MAX_WAIT_S;
+    if (!seconds || seconds > longest || opts.quiet) throw e;
+    const shown = opts.known ?? view.value;
+    for (let left = seconds; left > 0; left -= 1) {
+      show({ ...shown, ...withKnown(shown, waitView(left)) });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!isCurrent()) return null;
+    }
+    found = await requestTradeResultList(request, league, { fresh });
+  }
+  if (!isCurrent() || !found.result.length) return null;
+
+  const listings = await requestResults(found.id, found.result.slice(0, PAGE), {
+    accountName: AppConfig().accountName,
+    fresh,
+  });
+  if (!isCurrent()) return null;
+  const forSale = listings.filter(isForSale);
+
+  if (!props.showList) await waitForPrices();
+  if (!isCurrent()) return null;
+
+  if (props.showList) {
+    lastSearch.value = {
+      id: found.id,
+      ids: [...listings.map((l) => l.id), ...found.result.slice(PAGE)],
+      listings,
+    };
+  }
+
+  const range = priceRange(sellerPrices(forSale, toDivine));
+  if (!range && !(props.showList && forSale.length)) return null;
+  const total = enabledMods().length;
+  const mods =
+    shouldCompareMods(item) && total ? `${matching} de ${total} mods · ` : "";
+  show({
+    ...(range ? rangePrice(range) : { text: "No mercado" }),
+    rows: props.showList ? markNew(forSale.map(toRow)) : undefined,
+    detail: `${mods}${found.total}${found.inexact ? "+" : ""} à venda`,
+    siteUrl: `https://${getTradeEndpoint()}/trade2/search/poe2/${encodeURIComponent(league)}/${found.id}`,
+    updatedAt: Date.now(),
+  });
+  return { total: found.total };
+}
+
+function rangePrice(range: { min: number; max: number }) {
+  return {
+    price: poeninja.autoCurrency([range.min, range.max]),
+    approx: true,
+  };
+}
+
+// The listings can be on screen before the exchange rates are known.
+watch(
+  () => poeninja.xchgRate.value,
+  () => {
+    const { rows, price } = view.value;
+    if (!props.showList || !props.item || !rows?.length || price) return;
+    const found = lastSearch.value;
+    const range = found && priceRange(sellerPrices(found.listings, toDivine));
+    view.value = {
+      ...view.value,
+      ...(range ? rangePrice(range) : knownPrice(props.item)),
+      detail: view.value.detail,
+      rows: found
+        ? found.listings.filter(isForSale).map(toRow)
+        : rows.map((row) => ({
+            ...row,
+            value: toDivine(row.currency, Number(row.amount)),
+          })),
+    };
+  },
+);
+
+function isForSale(listing: PricingResult) {
+  return !listing.gone && listing.priceAmount > 0;
+}
+
+/** Only after the first list, otherwise everything would be new. */
+function markNew(rows: Row[]): Row[] {
+  const isFirst = !seenIds.size;
+  const marked = rows.map((row) => ({
+    ...row,
+    isNew: !isFirst && !seenIds.has(row.id),
+  }));
+  for (const { id } of rows) seenIds.add(id);
+  return marked;
+}
+
+function toRow(listing: PricingResult): Row {
+  return {
+    id: listing.id,
+    amount: displayRounding(listing.priceAmount, true),
+    currency: listing.priceCurrency,
+    indexed: listing.indexed,
+    value: toDivine(listing.priceCurrency, listing.priceAmount),
+    seller: listing.accountName,
+    listing,
+  };
+}
+
+function toDivine(currency: string, amount: number): number | undefined {
+  const value = poeninja.findPriceByQuery(getCurrencyDetailsId(currency));
+  return value ? value.primaryValue * amount : undefined;
+}
+
+function secondsToWait(error: Error): number {
+  return Number(/Retry after (\d+)/.exec(error.message)?.[1] ?? 0);
+}
+
+function errorView(message: string): View {
+  const seconds = secondsToWait(new Error(message));
+  if (seconds) return waitView(seconds);
+  return { text: "Erro no trade", detail: message.slice(0, 60) };
+}
+
+function waitView(seconds: number): View {
+  return { text: `Espere ${seconds}s`, detail: "limite do trade oficial" };
+}
+
+function shortName(value: CurrencyValue) {
+  return { div: "div", exalted: "ex", chaos: "chaos" }[value.currency];
+}
+
+const priceText = computed(() => {
+  const { min, max } = view.value.price!;
+  const from = displayRounding(min, true);
+  const to = displayRounding(max, true);
+  return from === to ? from : `${from} – ${to}`;
+});
+
+const currencyImg = computed(() => CURRENCY_IMG[view.value.price!.currency]);
+
+// Kept next to the mouse, but never outside the screen.
+const labelEl = shallowRef<HTMLElement | null>(null);
+const size = shallowRef({ width: 0, height: 0 });
+watch(
+  view,
+  () => {
+    nextTick(() => {
+      if (!labelEl.value) return;
+      size.value = {
+        width: labelEl.value.offsetWidth,
+        height: labelEl.value.offsetHeight,
+      };
+    });
+  },
+  { immediate: true },
+);
+
+const labelStyle = computed(() => {
+  if (props.fromGamepad) {
+    // there is no mouse to follow
+    return {
+      left: "50%",
+      top: "12%",
+      zoom: 1.6,
+      transform: "translateX(-50%)",
+    };
+  }
+  const { x, y } = placeNextToMouse(
+    {
+      x: props.position.x - window.screenX,
+      y: props.position.y - window.screenY,
+    },
+    size.value,
+    { width: window.innerWidth, height: window.innerHeight },
+  );
+  return { left: `${x}px`, top: `${y}px` };
+});
+
+const panelStyle = computed(() => {
+  const { x, y, width, height, scale } = panelRect(
+    props.fromGamepad ? null : props.position,
+  );
+  return {
+    // zoom also scales the position and the size
+    zoom: scale,
+    left: `${x / scale}px`,
+    top: `${y / scale}px`,
+    width: `${width / scale}px`,
+    height: `${height / scale}px`,
+  };
+});
+
+const title = computed(() => props.item?.info.name ?? "");
+</script>
+
+<style lang="postcss" module>
+.price,
+.detail,
+.panelPrice,
+.panelText {
+  font-family: Exo2, sans-serif;
+}
+
+.price,
+.detail {
+  text-shadow:
+    0 0 3px #12071f,
+    0 0 3px #12071f,
+    0 0 6px #12071f,
+    0 0 8px #12071f,
+    0 0 18px #7c3aed;
+}
+
+.price {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+  color: #e9d5ff;
+}
+
+.detail {
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  color: #fff;
+}
+
+.panelPrice {
+  display: inline-flex;
+  align-items: center;
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 0 1.5rem #a855f7;
+}
+
+.panelText {
+  font-size: 1.5rem;
+  line-height: 2.5rem;
+  font-weight: 600;
+}
+
+.currency {
+  height: 2rem;
+  width: 2rem;
+  filter: drop-shadow(0 0 3px #12071f);
+}
+</style>
