@@ -41,20 +41,22 @@ O aviso aparece porque o instalador ainda não tem uma assinatura digital, que �
 
 ## O que ele faz
 
-| Teclado      | Controle de Xbox    | O que aparece                          |
-| ------------ | ------------------- | -------------------------------------- |
-| **Ctrl + D** | Segurar **R3**      | Só o valor aproximado, do lado do item |
-| **Ctrl + E** | Segurar **L3**      | A lista de anúncios do mercado         |
-| **Ctrl + G** | Segurar **L3 + R3** | A bancada de craft do item             |
-| **Esc**      | **B**               | Fecha a lista ou a bancada             |
+| Teclado      | Controle de Xbox                   | O que aparece                          |
+| ------------ | ---------------------------------- | -------------------------------------- |
+| **Ctrl + D** | Um clique no **R3**                | Só o valor aproximado, do lado do item |
+| **Ctrl + E** | Um clique no **L3**                | A lista de anúncios do mercado         |
+| **Ctrl + G** | Um clique no **L3 e no R3** juntos | A bancada de craft do item             |
+| **Esc**      | **B**                              | Fecha a lista ou a bancada             |
 
-Na lista você escolhe quais modificadores comparar, muda o mínimo de cada um, abre o item do anúncio e continua a busca no site oficial. Os anúncios vêm direto do trade oficial e a lista se atualiza enquanto está aberta.
+Na lista você escolhe quais modificadores comparar, muda ou tira o mínimo de cada um, abre o item do anúncio e continua a busca no site oficial. Os anúncios vêm direto do trade oficial e a lista se atualiza enquanto está aberta. Para moedas, o site oficial só lista as trocas para quem entra na conta, então aparece a média do mercado.
 
 **Item sem identificar:** ele compara com outros iguais que também estão sem identificar. Se for único, mostra quais podem ser e quanto vale cada um.
 
-**Bancada de craft:** o item fica no meio, com os materiais em volta, como no baú de moedas: orbes, essências, presságios do Ritual, ossos do Abismo, catalisadores, marcas da forja, ligas, emoções líquidas e Vaal. Clique em um material para ver, à direita, o que pode vir, o que não pode e a chance de cada modificador. Clique em **Usar** para simular o resultado, um material depois do outro, com desfazer e a soma do gasto. Nada é gasto no jogo. À esquerda ficam as sugestões. Marque com a estrela o que interessa. O jogo não divulga as chances reais, então as porcentagens são uma estimativa, com os pesos publicados pelo [PoE2DB](https://poe2db.tw).
+**Bancada de craft:** o item fica no meio, com os materiais em volta, como no baú de moedas: orbes, essências, presságios do Ritual, ossos do Abismo, catalisadores, marcas da forja, ligas, emoções líquidas e Vaal. Clique em um material para ver, à direita, o que pode vir, o que não pode e a chance de cada modificador. Clique em **Usar** para simular o resultado, um material depois do outro, com desfazer e a soma do gasto. Nada é gasto no jogo. Embaixo do nome do item aparece o **valor estimado** dele, tirado dos anúncios parecidos, e ele é refeito a cada material usado, para você ver se o craft valorizou o item. À esquerda ficam as sugestões. Marque com a estrela o que interessa. O jogo não divulga as chances reais, então as porcentagens são uma estimativa, com os pesos publicados pelo [PoE2DB](https://poe2db.tw).
 
-No controle, segure os botões por meio segundo em cima do item, sem andar. Na bancada, o direcional anda, **A** escolhe, **X** usa e **LB** e **RB** trocam de aba. O controle é uma função nova e ainda está em teste.
+No controle, pare em cima do item e dê um clique no analógico, como um clique de mouse. Segurar não faz nada, então o jogo continua usando o **L3** e o **R3** normalmente. Na bancada, o analógico anda pelos materiais e já mostra a chance de cada um, **A** usa, **X** desfaz e **LB** e **RB** trocam de aba. Quando a aba junta os níveis do material num espaço só, **Y** troca o nível. O controle é uma função nova e ainda está em teste.
+
+**Com loja de NPC ou baú aberto**, o jogo, desde a versão 1.0, manda qualquer tecla para a caixa de busca da janela e não entrega o item. Isso vale para todos os programas de preço. O Exile Play avisa quando acontece. Em **Shift + Espaço** > engrenagem > **Atalhos**, a opção "Com loja ou baú aberto, tentar pelo chat" tenta contornar: é experimental.
 
 ## Perguntas comuns
 
@@ -63,6 +65,9 @@ Não. Os dois usam os mesmos atalhos. Feche o outro antes. Na primeira vez, o Ex
 
 **Apareceu "Espere Ns".**
 É o limite de buscas do trade oficial. A lista faz a contagem e continua sozinha.
+
+**Marquei muitos modificadores e ele comparou por menos.**
+Sem login, o trade oficial limita o tamanho de cada busca. O Exile Play faz a conta e, quando não cabe tudo, tira primeiro os filtros que pesam pouco e só depois os modificadores menos importantes.
 
 **O preço é exato?**
 Não, é uma estimativa a partir dos anúncios parecidos. Itens raros muito bons podem valer bem mais.
