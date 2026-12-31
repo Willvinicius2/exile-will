@@ -5,6 +5,7 @@
         :item="item"
         :error-text="errorText"
         :config="config"
+        :gamepad="fromGamepad"
         @close="close"
       />
     </div>
@@ -50,6 +51,7 @@ const { t } = useI18n();
 const { queuePricesFetch } = usePoeninja();
 
 const item = shallowRef<ParsedItem | null>(null);
+const fromGamepad = shallowRef(false);
 const errorText = shallowRef<string | undefined>();
 
 props.config.wmWants = "hide";
@@ -59,6 +61,7 @@ MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
   const parsed = parseClipboard(e.clipboard);
   item.value = parsed.unwrapOr(null);
   errorText.value = parsed.isErr() ? t(parsed.error.split("|")[0]) : undefined;
+  fromGamepad.value = Boolean(e.fromGamepad);
   queuePricesFetch();
   wm.show(props.config.wmId);
 });

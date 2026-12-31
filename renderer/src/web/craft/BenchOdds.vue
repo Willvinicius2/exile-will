@@ -96,7 +96,7 @@
               só T1 a T{{ GOOD_TIERS }}
             </label>
           </div>
-          <div :class="ui.scroll">
+          <div :class="ui.scroll" data-gamepad-scroll>
             <div
               v-for="family in preview.can"
               :key="family.key"
@@ -164,7 +164,7 @@
           </div>
         </template>
 
-        <div v-else :class="ui.scroll">
+        <div v-else :class="ui.scroll" data-gamepad-scroll>
           <div
             v-for="mod in preview.cannot"
             :key="mod.key"

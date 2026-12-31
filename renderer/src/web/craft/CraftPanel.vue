@@ -1,5 +1,11 @@
 <template>
-  <div :class="[$style.panel, { [$style.message]: !isReady }]">
+  <div
+    ref="panelEl"
+    :class="[
+      $style.panel,
+      { [$style.message]: !isReady, [$style.byGamepad]: gamepad },
+    ]"
+  >
     <div :class="$style.topbar">
       <img src="/images/exile-play.png" class="h-7 w-7" />
       <span :class="$style.brand">{{ APP_NAME }} · Bancada de craft</span>
@@ -65,6 +71,12 @@
 
       <footer :class="$style.footer">
         <i class="fas fa-info-circle" /> {{ bench.state.note }}
+        <span v-if="gamepad" :class="$style.hints">
+          <span><b>A</b> escolher</span>
+          <span><b>X</b> usar</span>
+          <span><b>LB</b> <b>RB</b> trocar de aba</span>
+          <span><b>B</b> fechar</span>
+        </span>
       </footer>
     </template>
   </div>
@@ -81,6 +93,7 @@ import BenchOdds from "./BenchOdds.vue";
 import BenchStash from "./BenchStash.vue";
 import BenchSteps from "./BenchSteps.vue";
 import BenchSuggestions from "./BenchSuggestions.vue";
+import { useGamepad } from "./gamepad";
 import { useBench } from "./useBench";
 import type { CraftWidget } from "./widget";
 import ui from "./bench.module.css";
@@ -89,6 +102,7 @@ const props = defineProps<{
   item: ParsedItem | null;
   errorText?: string;
   config: CraftWidget;
+  gamepad?: boolean;
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
@@ -138,6 +152,18 @@ function use(ref: string) {
   selected.value = ref;
   if (canUse.value) bench.value!.use(ref);
 }
+
+const panelEl = shallowRef<HTMLElement>();
+const { focusFirst } = useGamepad(
+  panelEl,
+  () => props.gamepad === true,
+  () => selected.value && use(selected.value),
+);
+watch(
+  () => [isReady.value && props.item, bench.value?.state.question],
+  () => focusFirst(),
+  { flush: "post" },
+);
 
 /** Only selects, so the player sees the chances before using it. */
 function follow(suggestion: BenchSuggestion) {
@@ -207,6 +233,20 @@ function follow(suggestion: BenchSuggestion) {
 .footer {
   @apply shrink-0 px-5 py-2;
   color: #b7a5d8;
+}
+
+.byGamepad :focus {
+  /* the app takes it out of everything */
+  outline: 3px solid #f0abfc !important;
+  outline-offset: -3px;
+}
+
+.hints {
+  @apply float-right flex gap-5;
+
+  b {
+    color: #fff;
+  }
 }
 
 .panel ::-webkit-scrollbar {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  HoldDetector,
   PressDetector,
+  TriggerHold,
 } from "../../../../../main/src/shortcuts/GamepadInput";
 import { movePick, stepMin } from "@/web/price-check/compact/gamepad";
 
@@ -14,43 +14,59 @@ const idle = {
   rightX: 0,
   rightY: 0,
 };
-const Y = { ...idle, buttons: 0x8000 };
-const L3 = { ...idle, buttons: 0x0040 };
-const L3R3 = { ...idle, buttons: 0x00c0, rightX: 30000 };
+const LT = { ...idle, leftTrigger: 200 };
+const RT = { ...idle, rightTrigger: 200 };
+const both = { ...LT, ...{ rightTrigger: 200 } };
 
-describe("holding a button", () => {
-  it("fires once, only after half a second", () => {
-    const hold = HoldDetector.forList();
-    expect(hold.update(Y, 0)).toBe(false);
-    expect(hold.update(Y, 499)).toBe(false);
-    expect(hold.update(Y, 500)).toBe(true);
-    expect(hold.update(Y, 2000)).toBe(false);
+describe("holding the triggers", () => {
+  it("fires once per hold", () => {
+    const hold = new TriggerHold();
+    expect(hold.update(LT, 0)).toBe(null);
+    expect(hold.update(LT, 449)).toBe(null);
+    expect(hold.update(LT, 450)).toBe("price");
+    expect(hold.update(LT, 2000)).toBe(null);
     hold.update(idle, 2100);
-    hold.update(Y, 2200);
-    expect(hold.update(Y, 2700)).toBe(true);
+    hold.update(RT, 2200);
+    expect(hold.update(RT, 2650)).toBe("list");
+  });
+
+  it("counts a light press", () => {
+    const hold = new TriggerHold();
+    const light = { ...idle, leftTrigger: 60 };
+    hold.update(light, 0);
+    expect(hold.update(light, 450)).toBe("price");
+  });
+
+  it("opens the bench when the second trigger is late", () => {
+    const hold = new TriggerHold();
+    hold.update(LT, 0);
+    expect(hold.update(both, 400)).toBe(null);
+    expect(hold.update(both, 650)).toBe("craft");
+    // released one after the other
+    expect(hold.update(RT, 700)).toBe(null);
+    expect(hold.update(RT, 2000)).toBe(null);
+  });
+
+  it("does not open the list when both are let go too early", () => {
+    const hold = new TriggerHold();
+    hold.update(both, 0);
+    hold.update(RT, 100);
+    expect(hold.update(RT, 1000)).toBe(null);
   });
 
   it("ignores a hold together with another button", () => {
-    const hold = HoldDetector.forList();
-    hold.update(Y, 0);
-    hold.update({ ...Y, buttons: 0xc000 }, 100);
-    expect(hold.update(Y, 1000)).toBe(false);
+    const hold = new TriggerHold();
+    hold.update(LT, 0);
+    hold.update({ ...LT, buttons: 0x4000 }, 100);
+    expect(hold.update(LT, 1000)).toBe(null);
   });
 
   it("waits until the stick stops", () => {
-    const hold = HoldDetector.forList();
-    hold.update({ ...Y, leftX: 30000 }, 0);
-    expect(hold.update({ ...Y, leftX: 30000 }, 900)).toBe(false);
-    hold.update(Y, 1000);
-    expect(hold.update(Y, 1500)).toBe(true);
-  });
-
-  it("needs both sticks for the price", () => {
-    const hold = HoldDetector.forPrice();
-    hold.update(L3, 0);
-    expect(hold.update(L3, 900)).toBe(false);
-    hold.update(L3R3, 1000);
-    expect(hold.update(L3R3, 1300)).toBe(true);
+    const hold = new TriggerHold();
+    expect(hold.update({ ...RT, leftX: 30000 }, 0)).toBe(null);
+    expect(hold.update({ ...RT, leftX: 30000 }, 900)).toBe(null);
+    hold.update(RT, 1000);
+    expect(hold.update(RT, 1450)).toBe("list");
   });
 });
 

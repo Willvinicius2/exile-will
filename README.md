@@ -43,10 +43,10 @@ O aviso aparece porque o instalador ainda não tem uma assinatura digital, que �
 
 | Teclado      | Controle de Xbox    | O que aparece                          |
 | ------------ | ------------------- | -------------------------------------- |
-| **Ctrl + D** | Segurar **L3 + R3** | Só o valor aproximado, do lado do item |
-| **Ctrl + E** | Segurar **Y**       | A lista de anúncios do mercado         |
-| **Ctrl + G** |                     | A bancada de craft do item             |
-| **Esc**      | **B**               | Fecha a lista                          |
+| **Ctrl + D** | Segurar **LT**      | Só o valor aproximado, do lado do item |
+| **Ctrl + E** | Segurar **RT**      | A lista de anúncios do mercado         |
+| **Ctrl + G** | Segurar **LT + RT** | A bancada de craft do item             |
+| **Esc**      | **B**               | Fecha a lista ou a bancada             |
 
 Na lista você escolhe quais modificadores comparar, muda o mínimo de cada um, abre o item do anúncio e continua a busca no site oficial. Os anúncios vêm direto do trade oficial e a lista se atualiza enquanto está aberta.
 
@@ -54,7 +54,7 @@ Na lista você escolhe quais modificadores comparar, muda o mínimo de cada um, 
 
 **Bancada de craft:** o item fica no meio, com os materiais em volta, como no baú de moedas: orbes, essências, presságios do Ritual, ossos do Abismo, catalisadores, marcas da forja, ligas, emoções líquidas e Vaal. Clique em um material para ver, à direita, o que pode vir, o que não pode e a chance de cada modificador. Clique em **Usar** para simular o resultado, um material depois do outro, com desfazer e a soma do gasto. Nada é gasto no jogo. À esquerda ficam as sugestões. Marque com a estrela o que interessa. O jogo não divulga as chances reais, então as porcentagens são uma estimativa, com os pesos publicados pelo [PoE2DB](https://poe2db.tw).
 
-O controle é uma função nova e ainda está em teste.
+No controle, segure o gatilho por meio segundo, sem mexer nos analógicos. Na bancada, o direcional anda, **A** escolhe, **X** usa e **LB** e **RB** trocam de aba. O controle é uma função nova e ainda está em teste.
 
 ## Perguntas comuns
 

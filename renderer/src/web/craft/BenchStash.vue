@@ -1,6 +1,6 @@
 <template>
   <div class="flex min-h-0 flex-col">
-    <div :class="$style.tabs" role="tablist">
+    <div :class="$style.tabs" role="tablist" data-gamepad-tabs>
       <button
         v-for="each in state.tabs"
         :key="each.id"
@@ -35,6 +35,7 @@
         @focusout="hovered = null"
       >
         <button
+          data-gamepad-slot
           :class="[
             $style.slot,
             {

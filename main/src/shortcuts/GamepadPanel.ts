@@ -6,25 +6,26 @@ import type { ServerEvents } from "../server";
 import type { GameWindow } from "../windowing/GameWindow";
 import type { OverlayWindow } from "../windowing/OverlayWindow";
 import {
-  HoldDetector,
+  GamepadAction,
   isIdle,
   PressDetector,
   pressedButtons,
+  TriggerHold,
 } from "./GamepadInput";
 import { GamepadState, XInput } from "./XInput";
 
 const POLL_MS = 16;
 
 /**
- * Hold Y over an item to open the market list, B closes it. L3 and R3 together
- * show only the price, until the controller is used again.
+ * Hold RT over an item to open the market list, or both triggers for the bench.
+ * B closes them. LT shows only the price, until the controller is used again.
  *
- * While the list is open the overlay has the focus, so the same buttons
+ * While one of them is open the overlay has the focus, so the same buttons
  * shouldn't reach the game.
  */
 export class GamepadPanel {
-  private listHold = HoldDetector.forList();
-  private priceHold = HoldDetector.forPrice();
+  private hold = new TriggerHold();
+  private panel: "list" | "craft" = "list";
   private presses = new PressDetector();
   private isOpen = false;
   private isClosing = false;
@@ -38,7 +39,7 @@ export class GamepadPanel {
     private overlay: OverlayWindow,
     private poeWindow: GameWindow,
     /** @returns false when there was no item to copy */
-    private checkItem: (showList: boolean) => Promise<boolean>,
+    private checkItem: (action: GamepadAction) => Promise<boolean>,
   ) {
     const gamepad = XInput.create(logger);
     this.log(gamepad ? "started" : "no controller support");
@@ -56,15 +57,15 @@ export class GamepadPanel {
       // closed with the mouse or the keyboard
       this.isOpen = false;
       this.isClosing = false;
-      this.resetHolds();
+      this.hold.reset();
     }
 
     if (!this.isOpen) {
       if (!this.poeWindow.isActive) return;
       this.hidePriceWhenUsed(state);
-      const now = Date.now();
-      if (this.listHold.update(state, now)) this.openList(state);
-      if (this.priceHold.update(state, now)) this.showPrice();
+      const action = this.hold.update(state, Date.now());
+      if (action === "price") this.showPrice();
+      else if (action) this.open(action, state);
       return;
     }
 
@@ -74,7 +75,7 @@ export class GamepadPanel {
       if (pressedButtons(state).size) return;
       this.isOpen = false;
       this.isClosing = false;
-      this.resetHolds();
+      this.hold.reset();
       this.overlay.assertGameActive();
       return;
     }
@@ -86,14 +87,9 @@ export class GamepadPanel {
       }
       this.server.sendEventTo("broadcast", {
         name: "MAIN->OVERLAY::gamepad",
-        payload: { button },
+        payload: { button, panel: this.panel },
       });
     }
-  }
-
-  private resetHolds() {
-    this.listHold.reset();
-    this.priceHold.reset();
   }
 
   /** There is no mouse to move away from the item. */
@@ -110,16 +106,17 @@ export class GamepadPanel {
   }
 
   private async showPrice() {
-    const isCopied = await this.checkItem(false);
-    this.log(`L3 + R3 held, item copied: ${isCopied}`);
+    const isCopied = await this.checkItem("price");
+    this.log(`LT held, item copied: ${isCopied}`);
     if (isCopied) this.price = "shown";
   }
 
-  private async openList(state: GamepadState) {
-    const isCopied = await this.checkItem(true);
-    this.log(`Y held, item copied: ${isCopied}`);
+  private async open(panel: "list" | "craft", state: GamepadState) {
+    const isCopied = await this.checkItem(panel);
+    this.log(`${panel} held, item copied: ${isCopied}`);
     if (!isCopied) return;
     this.price = "hidden";
+    this.panel = panel;
     this.presses.reset(state);
     this.overlay.assertOverlayActive();
     this.isOpen = true;

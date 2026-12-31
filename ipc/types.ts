@@ -197,7 +197,10 @@ export type GamepadButton =
   | "LB"
   | "RB";
 
-type IpcGamepad = Event<"MAIN->OVERLAY::gamepad", { button: GamepadButton }>;
+type IpcGamepad = Event<
+  "MAIN->OVERLAY::gamepad",
+  { button: GamepadButton; panel: "list" | "craft" }
+>;
 
 type IpcItemText = Event<
   "MAIN->CLIENT::item-text",

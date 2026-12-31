@@ -9,6 +9,7 @@ import { typeInChat, stashSearch } from "./text-box";
 import { WidgetAreaTracker } from "../windowing/WidgetAreaTracker";
 import { HostClipboard } from "./HostClipboard";
 import { GamepadPanel } from "./GamepadPanel";
+import type { GamepadAction } from "./GamepadInput";
 import { OcrWorker } from "../vision/link-main";
 import type { ShortcutAction } from "../../../ipc/types";
 import type { Logger } from "../RemoteLogger";
@@ -64,7 +65,7 @@ export class Shortcuts {
       server,
       overlay,
       poeWindow,
-      async (showList) => await this.checkItemFromGamepad(showList),
+      async (action) => await this.checkItemFromGamepad(action),
     );
 
     this.poeWindow.on("active-change", (isActive) => {
@@ -173,13 +174,16 @@ export class Shortcuts {
   }
 
   /** Same as the hotkeys, for the item picked in the game. */
-  private async checkItemFromGamepad(showList: boolean): Promise<boolean> {
+  private async checkItemFromGamepad(kind: GamepadAction): Promise<boolean> {
+    const showList = kind === "list";
     const entry = this.actions.find(
       ({ action }) =>
         action.type === "copy-item" &&
-        action.target === "price-check" &&
-        !action.focusOverlay &&
-        Boolean(action.showList) === showList,
+        (kind === "craft"
+          ? action.target === "craft"
+          : action.target === "price-check" &&
+            !action.focusOverlay &&
+            Boolean(action.showList) === showList),
     );
     if (entry?.action.type !== "copy-item" || this.clipboard.isPolling) {
       return false;

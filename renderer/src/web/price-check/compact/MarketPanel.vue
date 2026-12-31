@@ -539,7 +539,7 @@ function onGamepad(button: GamepadButton) {
 }
 
 const gamepadEvents = Host.onEvent("MAIN->OVERLAY::gamepad", (e) => {
-  if (props.gamepad) onGamepad(e.button);
+  if (props.gamepad && e.panel === "list") onGamepad(e.button);
 });
 onUnmounted(() => {
   gamepadEvents.abort();

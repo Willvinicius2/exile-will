@@ -1,10 +1,13 @@
 import type { GamepadButton } from "../../../ipc/types";
 import type { GamepadState } from "./XInput";
 
-const TRIGGER_PRESSED = 128;
+/** Out of 255. A light press already counts, half of the way was too much. */
+const TRIGGER_PRESSED = 50;
 const STICK_MOVED = 12000;
 const REPEAT_DELAY_MS = 350;
 const REPEAT_MS = 90;
+/** One trigger waits longer, the other one may still be on its way. */
+const HOLD_MS = { price: 450, list: 450, craft: 250 };
 
 const BUTTONS: Array<[mask: number, button: GamepadButton]> = [
   [0x0001, "up"],
@@ -26,75 +29,67 @@ const REPEATS: GamepadButton[] = [
   "scroll-down",
 ];
 
-const Y = 0x8000;
-const STICK_CLICKS = 0x0040 | 0x0080;
+/** What each hold does with the item picked in the game. */
+export type GamepadAction = "price" | "list" | "craft";
 
 /**
- * The same buttons are skills in the game. Someone who picks an item holds
- * nothing else, so anything more means that it's being played.
+ * LT shows the price, RT opens the market list and both open the bench.
+ *
+ * The triggers are skills in the game. Someone who picks an item holds nothing
+ * else, so anything more means that it's being played.
  */
-export class HoldDetector {
+export class TriggerHold {
   private since: number | null = null;
+  private action: GamepadAction | null = null;
   private isSpent = false;
 
-  constructor(
-    private buttons: number,
-    private holdMs: number,
-    /** clicking the sticks also moves them a little */
-    private ignoreSticks: boolean,
-  ) {}
-
-  /** Y opens the market list. */
-  static forList() {
-    return new HoldDetector(Y, 500, false);
-  }
-
-  /** L3 and R3 together show only the price. */
-  static forPrice() {
-    return new HoldDetector(STICK_CLICKS, 300, true);
-  }
-
-  /** @returns true once per hold */
-  update(state: GamepadState, now: number): boolean {
-    if ((state.buttons & this.buttons) !== this.buttons) {
+  /** @returns the action once per hold */
+  update(state: GamepadState, now: number): GamepadAction | null {
+    const action = heldAction(state);
+    if (!action) {
       this.since = null;
+      this.action = null;
       this.isSpent = false;
-      return false;
+      return null;
     }
-    if (this.isSpent) return false;
-    if (state.buttons !== this.buttons || isTriggerPressed(state)) {
+    if (this.isSpent) return null;
+    // letting go of one of the two isn't a new hold of the other
+    if (state.buttons || (this.action === "craft" && action !== "craft")) {
       this.isSpent = true;
-      return false;
+      return null;
     }
-    if (!this.ignoreSticks && isStickMoved(state)) {
+    if (action !== this.action) {
+      this.action = action;
       this.since = null;
-      return false;
+    }
+    if (isStickMoved(state)) {
+      this.since = null;
+      return null;
     }
     this.since ??= now;
-    if (now - this.since < this.holdMs) return false;
+    if (now - this.since < HOLD_MS[action]) return null;
     this.isSpent = true;
-    return true;
+    return action;
   }
 
-  /** Requires the buttons to be released before the next hold. */
+  /** Requires the triggers to be released before the next hold. */
   reset() {
     this.since = null;
     this.isSpent = true;
   }
 }
 
-/** Nothing on the controller is touched. */
-export function isIdle(state: GamepadState) {
-  return (
-    state.buttons === 0 && !isTriggerPressed(state) && !isStickMoved(state)
-  );
+function heldAction(state: GamepadState): GamepadAction | null {
+  const isLeft = state.leftTrigger >= TRIGGER_PRESSED;
+  const isRight = state.rightTrigger >= TRIGGER_PRESSED;
+  if (isLeft && isRight) return "craft";
+  if (isLeft) return "price";
+  return isRight ? "list" : null;
 }
 
-function isTriggerPressed(state: GamepadState) {
-  return (
-    state.leftTrigger >= TRIGGER_PRESSED ||
-    state.rightTrigger >= TRIGGER_PRESSED
-  );
+/** Nothing on the controller is touched. */
+export function isIdle(state: GamepadState) {
+  return state.buttons === 0 && !heldAction(state) && !isStickMoved(state);
 }
 
 function isStickMoved(state: GamepadState) {

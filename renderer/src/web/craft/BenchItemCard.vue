@@ -31,6 +31,7 @@
           v-for="option in question.options"
           :key="option.id"
           :class="[$style.mod, $style.modPick]"
+          data-gamepad-answer
           @click="emit('answer', option.id)"
         >
           <span class="min-w-0 flex-1 whitespace-pre-line text-left">
@@ -76,6 +77,7 @@
             :is="canPick(mod.id) ? 'button' : 'div'"
             v-for="mod in side.mods"
             :key="mod.id"
+            :data-gamepad-answer="canPick(mod.id) || undefined"
             :class="[
               $style.mod,
               side.gen === 'prefix' ? $style.modPrefix : $style.modSuffix,
