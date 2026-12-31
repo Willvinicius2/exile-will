@@ -1,0 +1,62 @@
+.muted {
+  color: #b7a5d8;
+}
+
+.heading {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #e9d5ff;
+}
+
+.card {
+  @apply flex min-h-0 flex-col rounded-xl p-3;
+  background: rgba(168, 85, 247, 0.08);
+}
+
+.scroll {
+  @apply min-h-0 flex-1 overflow-y-auto;
+}
+
+.ghost {
+  @apply rounded-full px-3 py-1;
+  color: #d8c7f5;
+  background: rgba(168, 85, 247, 0.14);
+
+  &:hover:not(:disabled) {
+    background: rgba(168, 85, 247, 0.32);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.primary {
+  @apply rounded-xl px-4 py-2 text-lg text-white;
+  font-weight: 600;
+  background: linear-gradient(135deg, #9333ea, #6d28d9);
+
+  &:hover:not(:disabled) {
+    background: linear-gradient(135deg, #a855f7, #7e22ce);
+  }
+
+  &:disabled {
+    background: rgba(168, 85, 247, 0.14);
+    color: #a893d1;
+    cursor: default;
+  }
+}
+
+.side {
+  @apply shrink-0 rounded-full px-2 text-sm;
+  line-height: 1.375rem;
+  background: rgba(96, 165, 250, 0.2);
+  color: #bfdbfe;
+}
+
+.sideSuffix {
+  background: rgba(244, 114, 182, 0.2);
+  color: #fbcfe8;
+}

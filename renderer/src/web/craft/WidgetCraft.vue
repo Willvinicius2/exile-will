@@ -40,7 +40,8 @@ import { Host, MainProcess } from "@/web/background/IPC";
 import { parseClipboard, ParsedItem } from "@/parser";
 import { usePoeninja } from "@/web/background/Prices";
 import type { WidgetManager } from "../overlay/interfaces";
-import { panelRect } from "../price-check/compact/panel";
+import { AppConfig } from "@/web/Config";
+import { benchRect } from "./layout";
 import CraftPanel from "./CraftPanel.vue";
 
 const props = defineProps<{ config: CraftWidget }>();
@@ -50,13 +51,11 @@ const { queuePricesFetch } = usePoeninja();
 
 const item = shallowRef<ParsedItem | null>(null);
 const errorText = shallowRef<string | undefined>();
-const position = shallowRef({ x: 1, y: 1 });
 
 props.config.wmWants = "hide";
 
 MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
   if (e.target !== "craft") return;
-  position.value = e.position;
   const parsed = parseClipboard(e.clipboard);
   item.value = parsed.unwrapOr(null);
   errorText.value = parsed.isErr() ? t(parsed.error.split("|")[0]) : undefined;
@@ -67,14 +66,14 @@ MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
 const panelStyle = computed(() => {
   // the size of the window is not reactive, the manager knows when it changes
   if (!wm.size.value.width) return {};
-  const { x, y, width, height, scale } = panelRect(position.value);
+  const { x, y, width, height, scale } = benchRect(AppConfig().fontSize);
   return {
     // zoom also scales the position and the size
     zoom: scale,
     left: `${x / scale}px`,
     top: `${y / scale}px`,
-    width: `${width / scale}px`,
-    height: `${height / scale}px`,
+    width: `${width}px`,
+    height: `${height}px`,
   };
 });
 
