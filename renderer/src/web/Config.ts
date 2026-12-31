@@ -160,6 +160,8 @@ export interface Config {
   alphas: Array<"library" | "beta-coe">;
   tipsFrequency: TipsFrequency;
   readClientLog: boolean; // default to false, opt-in only
+  /** Opens the chat to copy the item of the controller, see `Shortcuts`. */
+  gamepadChat?: boolean;
 }
 
 export const defaultConfig = (): Config => ({
@@ -906,5 +908,6 @@ function getConfigForHost(): HostConfig {
     libraryOutputPath: library.libraryOutputPath,
     initialDelay: priceCheck.initialDelay,
     hideOverlayOnBlur: config.hideOverlayOnBlur,
+    gamepadChat: config.gamepadChat ?? false,
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ItemHold,
+  ItemClick,
   PressDetector,
 } from "../../../../../main/src/shortcuts/GamepadInput";
 import { movePick, stepMin } from "@/web/price-check/compact/gamepad";
@@ -19,50 +19,149 @@ const R3 = { ...idle, buttons: 0x0080, rightX: 30000 };
 const L3 = { ...idle, buttons: 0x0040, leftX: 30000 };
 const both = { ...R3, buttons: 0x00c0, leftX: 30000 };
 
-describe("holding over an item", () => {
-  it("fires once per hold", () => {
-    const hold = new ItemHold();
-    expect(hold.update(R3, 0)).toBe(null);
-    expect(hold.update(R3, 499)).toBe(null);
-    expect(hold.update(R3, 500)).toBe("price");
-    expect(hold.update(R3, 2000)).toBe(null);
-    hold.update(idle, 2100);
-    hold.update(L3, 2200);
-    expect(hold.update(L3, 2700)).toBe("list");
+/** Feeds the same state every 16 ms, as the app does. */
+function run(
+  click: ItemClick,
+  steps: Array<[state: typeof idle, until: number]>,
+) {
+  const events: string[] = [];
+  let now = 0;
+  for (const [state, until] of steps) {
+    for (; now < until; now += 16) {
+      const event = click.update(state, now);
+      if (event) events.push(event);
+    }
+  }
+  return events;
+}
+
+describe("clicking over an item", () => {
+  it("copies when the stick goes down and acts when it comes up", () => {
+    expect(
+      run(new ItemClick(), [
+        [R3, 100],
+        [idle, 400],
+      ]),
+    ).toEqual(["start", "price"]);
+    expect(
+      run(new ItemClick(), [
+        [L3, 100],
+        [idle, 400],
+      ]),
+    ).toEqual(["start", "list"]);
   });
 
-  it("opens only the bench when the other stick comes later", () => {
+  it("does nothing when the stick is held", () => {
+    expect(
+      run(new ItemClick(), [
+        [R3, 600],
+        [idle, 1200],
+      ]),
+    ).toEqual(["start", "cancel"]);
+  });
+
+  it("opens the bench when both are clicked together", () => {
     for (const first of [L3, R3]) {
-      const hold = new ItemHold();
-      hold.update(first, 0);
-      expect(hold.update(both, 450)).toBe(null);
-      expect(hold.update(both, 750)).toBe("craft");
-      // released one after the other
-      expect(hold.update(first, 800)).toBe(null);
-      expect(hold.update(first, 2000)).toBe(null);
+      expect(
+        run(new ItemClick(), [
+          [first, 48],
+          [both, 150],
+          [first, 180],
+          [idle, 600],
+        ]),
+      ).toEqual(["start", "craft"]);
     }
   });
 
-  it("does nothing else when both are let go too early", () => {
-    const hold = new ItemHold();
-    hold.update(both, 0);
-    hold.update(R3, 100);
-    expect(hold.update(R3, 1000)).toBe(null);
+  it("opens the bench when one is clicked right after the other", () => {
+    expect(
+      run(new ItemClick(), [
+        [L3, 80],
+        [idle, 130],
+        [R3, 220],
+        [idle, 700],
+      ]),
+    ).toEqual(["start", "craft"]);
   });
 
-  it("ignores a hold together with another button", () => {
-    const hold = new ItemHold();
-    hold.update(L3, 0);
-    hold.update({ ...L3, rightTrigger: 200 }, 100);
-    expect(hold.update(L3, 1000)).toBe(null);
+  it("clicks one after the other when there is time in between", () => {
+    expect(
+      run(new ItemClick(), [
+        [L3, 80],
+        [idle, 500],
+        [R3, 580],
+        [idle, 900],
+      ]),
+    ).toEqual(["start", "list", "start", "price"]);
   });
 
-  it("waits until the other stick stops", () => {
-    const hold = new ItemHold();
-    expect(hold.update({ ...R3, leftX: 30000 }, 0)).toBe(null);
-    expect(hold.update({ ...R3, leftX: 30000 }, 900)).toBe(null);
-    hold.update(R3, 1000);
-    expect(hold.update(R3, 1500)).toBe("price");
+  it("does not open the bench when the second one is held", () => {
+    expect(
+      run(new ItemClick(), [
+        [L3, 80],
+        [idle, 130],
+        [R3, 800],
+        [idle, 1200],
+      ]),
+    ).toEqual(["start", "cancel"]);
+  });
+
+  it("counts the same stick twice as that stick", () => {
+    expect(
+      run(new ItemClick(), [
+        [R3, 60],
+        [idle, 100],
+        [R3, 160],
+        [idle, 600],
+      ]),
+    ).toEqual(["start", "price"]);
+  });
+
+  it("ignores a click together with another button", () => {
+    expect(
+      run(new ItemClick(), [
+        [{ ...L3, rightTrigger: 200 }, 100],
+        [idle, 400],
+      ]),
+    ).toEqual([]);
+    expect(
+      run(new ItemClick(), [
+        [L3, 48],
+        [{ ...L3, buttons: L3.buttons | 0x1000 }, 100],
+        [idle, 400],
+      ]),
+    ).toEqual(["start", "cancel"]);
+  });
+
+  it("ignores a click while the other stick is moving", () => {
+    expect(
+      run(new ItemClick(), [
+        [{ ...R3, leftX: 30000 }, 100],
+        [idle, 400],
+      ]),
+    ).toEqual([]);
+  });
+
+  it("forgets a click when another button comes right after it", () => {
+    expect(
+      run(new ItemClick(), [
+        [R3, 80],
+        [{ ...idle, buttons: 0x2000 }, 400],
+      ]),
+    ).toEqual(["start", "cancel"]);
+  });
+
+  it("waits for the release after a panel is closed", () => {
+    const click = new ItemClick();
+    click.reset();
+    expect(
+      run(click, [
+        [R3, 100],
+        [idle, 400],
+        [R3, 480],
+        [idle, 800],
+      ]),
+    ).toEqual(["start", "price"]);
   });
 });
 

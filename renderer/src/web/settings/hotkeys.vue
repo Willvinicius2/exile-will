@@ -6,6 +6,22 @@
     <div class="mb-8 flex flex-col gap-4">
       <HotkeysGeneric :hotkeys="hotkeys" />
     </div>
+    <div class="mb-8">
+      <div class="mb-1 font-bold">Controle de Xbox</div>
+      <div class="mb-2 text-gray-400">
+        Um clique no R3 mostra o preço, no L3 abre a lista e nos dois juntos
+        abre a bancada. Segurar não faz nada.
+      </div>
+      <ui-toggle v-model="gamepadChat" class="text-left"
+        >Com loja ou baú aberto, tentar pelo chat</ui-toggle
+      >
+      <div class="mt-1 text-gray-400">
+        O jogo manda as teclas para a caixa de busca da loja e não copia o item.
+        Ligado, o segundo clique abre e fecha o chat para copiar. Não use com
+        uma caixa de texto aberta no jogo: o Enter confirma o que estiver
+        escrito.
+      </div>
+    </div>
     <div class="mb-8 flex">
       <label class="flex-1">{{ t("settings.stash_scroll") }}</label>
       <div class="flex gap-x-4">
@@ -40,6 +56,7 @@ import type { CraftWidget } from "../craft/widget";
 import { ItemCheckWidget } from "../item-check/widget.js";
 
 import UiRadio from "@/web/ui/UiRadio.vue";
+import UiToggle from "@/web/ui/UiToggle.vue";
 import HotkeysGeneric, { HotkeySchema } from "../settings/HotkeysGeneric.vue";
 
 const props = defineProps(configProp());
@@ -107,6 +124,12 @@ const hotkeys = computed<HotkeySchema[]>(() => {
 });
 
 const stashScroll = configModelValue(() => props.config, "stashScroll");
+const gamepadChat = computed<boolean>({
+  get: () => props.config.gamepadChat ?? false,
+  set: (value) => {
+    props.config.gamepadChat = value;
+  },
+});
 
 const { t } = useI18n();
 </script>

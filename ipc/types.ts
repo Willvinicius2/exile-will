@@ -13,6 +13,8 @@ export interface HostConfig {
   libraryOutputPath: string | null;
   initialDelay: number;
   hideOverlayOnBlur: boolean;
+  /** copies the item of the controller with the chat open */
+  gamepadChat?: boolean;
 }
 
 export interface ShortcutAction {
@@ -194,6 +196,7 @@ export type GamepadButton =
   | "A"
   | "B"
   | "X"
+  | "Y"
   | "LB"
   | "RB";
 

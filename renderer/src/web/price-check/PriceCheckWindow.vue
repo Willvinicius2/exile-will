@@ -407,7 +407,16 @@ export default defineComponent({
     );
     const compactError = computed(() => {
       if (!item.value?.isErr()) return {};
-      const { name, format } = item.value.error;
+      const { name, format, rawText } = item.value.error;
+      if (fromGamepad.value && !rawText) {
+        // the click was seen, but the game didn't copy anything
+        return {
+          text: "Não li o item",
+          detail: AppConfig().gamepadChat
+            ? "Pare em cima do item e clique de novo"
+            : 'Pare em cima do item e clique de novo. Loja ou baú aberto? Ligue "tentar pelo chat" nos ajustes',
+        };
+      }
       if (name !== "item.wrong_language") return { text: t(name) };
       return {
         text: `O jogo está em ${format?.[0] ?? "outro idioma"}`,

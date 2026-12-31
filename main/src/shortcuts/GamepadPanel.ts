@@ -8,25 +8,39 @@ import type { OverlayWindow } from "../windowing/OverlayWindow";
 import {
   GamepadAction,
   isIdle,
+  ItemClick,
   PressDetector,
   pressedButtons,
-  ItemHold,
 } from "./GamepadInput";
 import { GamepadState, XInput } from "./XInput";
 
 const POLL_MS = 16;
-/** How long the buttons can stay down before the second try is given up. */
-const RELEASE_MS = 1500;
+/** A second click this soon after a failed one is the player trying again. */
+const RETRY_MS = 8000;
+
+export interface ItemSource {
+  /**
+   * Asks the game for the item under the controller.
+   * @param throughChat see `Shortcuts.copyItemFromGamepad`
+   * @returns null when the game didn't give any
+   */
+  copy: (throughChat: boolean) => Promise<string | null>;
+  show: (action: GamepadAction, text: string) => void;
+  /** Tells the player that the click was seen, but there was no item. */
+  showProblem: () => void;
+  /** The player turned it on in the settings. */
+  canUseChat: () => boolean;
+}
 
 /**
- * Hold L3 over an item to open the market list, or L3 with R3 for the bench.
+ * Click L3 over an item to open the market list, or L3 with R3 for the bench.
  * B closes them. R3 shows only the price, until the controller is used again.
  *
  * While one of them is open the overlay has the focus, so the same buttons
  * shouldn't reach the game.
  */
 export class GamepadPanel {
-  private hold = new ItemHold();
+  private click = new ItemClick();
   private state: GamepadState | null = null;
   private panel: "list" | "craft" = "list";
   private presses = new PressDetector();
@@ -34,9 +48,10 @@ export class GamepadPanel {
   private isClosing = false;
   /** `released` once the buttons that asked for the price are up */
   private price: "hidden" | "shown" | "released" = "hidden";
-  private isCopying = false;
-  /** called once nothing on the controller is touched */
-  private onIdle: (() => void) | null = null;
+  /** the item of the click that is going on, null when the game gave none */
+  private copying: Promise<string | null> | null = null;
+  private usedChat = false;
+  private failedAt = -Infinity;
   private log = createLog();
 
   constructor(
@@ -44,8 +59,7 @@ export class GamepadPanel {
     private server: ServerEvents,
     private overlay: OverlayWindow,
     private poeWindow: GameWindow,
-    /** @returns false when there was no item to copy */
-    private checkItem: (action: GamepadAction) => Promise<boolean>,
+    private items: ItemSource,
   ) {
     const gamepad = XInput.create(logger);
     this.log(gamepad ? "started" : "no controller support");
@@ -66,17 +80,20 @@ export class GamepadPanel {
       // closed with the mouse or the keyboard
       this.isOpen = false;
       this.isClosing = false;
-      this.hold.reset();
+      this.forgetClick();
     }
 
     if (!this.isOpen) {
       if (!this.poeWindow.isActive) return;
       this.hidePriceWhenUsed(state);
-      if (isIdle(state)) this.onIdle?.();
-      const action = this.hold.update(state, Date.now());
-      if (!action || this.isCopying) return;
-      if (action === "price") this.showPrice();
-      else this.open(action);
+      const event = this.click.update(state, Date.now());
+      if (event === "start") {
+        this.startCopy();
+      } else if (event === "cancel") {
+        this.copying = null;
+      } else if (event) {
+        this.finish(event);
+      }
       return;
     }
 
@@ -86,7 +103,7 @@ export class GamepadPanel {
       if (pressedButtons(state).size) return;
       this.isOpen = false;
       this.isClosing = false;
-      this.hold.reset();
+      this.forgetClick();
       this.overlay.assertGameActive();
       return;
     }
@@ -103,6 +120,11 @@ export class GamepadPanel {
     }
   }
 
+  private forgetClick() {
+    this.click.reset();
+    this.copying = null;
+  }
+
   /** There is no mouse to move away from the item. */
   private hidePriceWhenUsed(state: GamepadState) {
     if (this.price === "shown" && isIdle(state)) {
@@ -117,48 +139,39 @@ export class GamepadPanel {
   }
 
   /**
-   * The game doesn't always answer while a button is down, so without an item
-   * it's asked again after the release.
+   * The game takes the keys for the item of the controller only while the
+   * controller is being used, so it can't wait until the click is over.
    */
-  private async copy(action: GamepadAction) {
-    this.isCopying = true;
-    try {
-      if (await this.checkItem(action)) {
-        this.log(`${action} held, item copied`);
-        return true;
-      }
-      const isReleased = await this.release();
-      const isCopied = isReleased && (await this.checkItem(action));
-      this.log(
-        `${action} held, no item, ` +
-          (isReleased ? `copied after release: ${isCopied}` : "still held"),
-      );
-      return isCopied;
-    } finally {
-      this.isCopying = false;
+  private startCopy() {
+    const isRetry = Date.now() - this.failedAt < RETRY_MS;
+    this.usedChat = isRetry && this.items.canUseChat();
+    this.copying = this.items.copy(this.usedChat).catch(() => null);
+  }
+
+  private async finish(action: GamepadAction) {
+    const { copying, usedChat } = this;
+    this.copying = null;
+    const how = usedChat ? " through the chat" : "";
+    const text = await copying;
+    if (this.isOpen) return;
+    if (!text) {
+      // a hold or another button in between is not the player trying again
+      this.failedAt = Date.now();
+      this.log(`${action} clicked${how}, no item`);
+      this.price = "shown";
+      this.items.showProblem();
+      return;
     }
-  }
-
-  private async release() {
-    return await new Promise<boolean>((resolve) => {
-      const finish = (isReleased: boolean) => {
-        clearTimeout(timeout);
-        this.onIdle = null;
-        resolve(isReleased);
-      };
-      const timeout = setTimeout(() => finish(false), RELEASE_MS);
-      this.onIdle = () => finish(true);
-    });
-  }
-
-  private async showPrice() {
-    if (await this.copy("price")) this.price = "shown";
-  }
-
-  private async open(panel: "list" | "craft") {
-    if (!(await this.copy(panel))) return;
+    this.log(`${action} clicked${how}, item copied`);
+    // while the chat keeps working, the shop or the stash is still open
+    this.failedAt = usedChat ? Date.now() : -Infinity;
+    this.items.show(action, text);
+    if (action === "price") {
+      this.price = "shown";
+      return;
+    }
     this.price = "hidden";
-    this.panel = panel;
+    this.panel = action;
     if (this.state) this.presses.reset(this.state);
     this.overlay.assertOverlayActive();
     this.isOpen = true;

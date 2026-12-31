@@ -27,6 +27,7 @@ export class Shortcuts {
   private actions: ShortcutAction[] = [];
   private stashScroll = false;
   private logKeys = false;
+  private gamepadChat = false;
   private areaTracker: WidgetAreaTracker;
   private clipboard: HostClipboard;
 
@@ -60,13 +61,16 @@ export class Shortcuts {
     this.areaTracker = new WidgetAreaTracker(server, overlay);
     this.clipboard = new HostClipboard(logger);
     // eslint-disable-next-line no-new
-    new GamepadPanel(
-      logger,
-      server,
-      overlay,
-      poeWindow,
-      async (action) => await this.checkItemFromGamepad(action),
-    );
+    new GamepadPanel(logger, server, overlay, poeWindow, {
+      copy: async (throughChat) => await this.copyItemFromGamepad(throughChat),
+      show: (action, text) => {
+        this.showItemFromGamepad(action, text);
+      },
+      showProblem: () => {
+        this.showItemFromGamepad("price", "");
+      },
+      canUseChat: () => this.gamepadChat,
+    });
 
     this.poeWindow.on("active-change", (isActive) => {
       process.nextTick(() => {
@@ -123,9 +127,11 @@ export class Shortcuts {
     logKeys: boolean,
     restoreClipboard: boolean,
     language: string,
+    gamepadChat: boolean,
   ) {
     this.stashScroll = stashScroll;
     this.logKeys = logKeys;
+    this.gamepadChat = gamepadChat;
     this.clipboard.updateOptions(restoreClipboard);
     this.ocrWorker.updateOptions(language);
 
@@ -173,45 +179,35 @@ export class Shortcuts {
     );
   }
 
-  /** Same as the hotkeys, for the item picked in the game. */
-  private async checkItemFromGamepad(kind: GamepadAction): Promise<boolean> {
-    const showList = kind === "list";
-    const entry = this.actions.find(
-      ({ action }) =>
-        action.type === "copy-item" &&
-        (kind === "craft"
-          ? action.target === "craft"
-          : action.target === "price-check" &&
-            !action.focusOverlay &&
-            Boolean(action.showList) === showList),
-    );
-    if (entry?.action.type !== "copy-item" || this.clipboard.isPolling) {
-      return false;
-    }
-    const { target } = entry.action;
+  /**
+   * Same as Ctrl + C on the keyboard, for the item picked with the controller.
+   * @param throughChat with a shop or the stash open, the game sends every key
+   *   to the search box of that window, unless the chat is open
+   */
+  private async copyItemFromGamepad(
+    throughChat: boolean,
+  ): Promise<string | null> {
+    if (this.clipboard.isPolling) return null;
+    const itemText = this.clipboard.readItemText().catch(() => null);
+    // the overlay must not get the focus while Ctrl is still down in the game
+    await pressKeysForGamepad(throughChat);
+    return await itemText;
+  }
 
-    const itemText = this.clipboard.readItemText();
-    pressKeysSlowly();
-    let clipboard: string;
-    try {
-      clipboard = await itemText;
-    } catch {
-      return false;
-    }
-
+  /** @param clipboard empty when the game gave no item */
+  private showItemFromGamepad(action: GamepadAction, clipboard: string) {
     this.areaTracker.removeListeners();
     this.server.sendEventTo("last-active", {
       name: "MAIN->CLIENT::item-text",
       payload: {
-        target,
+        target: action === "craft" ? "craft" : "price-check",
         clipboard,
         position: screen.getCursorScreenPoint(),
         focusOverlay: false,
-        showList,
+        showList: action === "list",
         fromGamepad: true,
       },
     });
-    return true;
   }
 
   private register() {
@@ -368,19 +364,41 @@ function pressKeysToCopyItemText(
 /**
  * Without a keyboard nobody is holding Ctrl already, and the game misses a key
  * that is down for less than a frame.
+ *
+ * The game gives the item of the controller only while it still listens to the
+ * controller, which ends with the first key. So C is pressed a few times: a
+ * click of the stick is still going on, and each press is another chance.
  */
-async function pressKeysSlowly() {
-  const FRAMES_MS = 40;
-  const wait = async () =>
-    await new Promise((resolve) => setTimeout(resolve, FRAMES_MS));
+async function pressKeysForGamepad(throughChat: boolean) {
+  const FRAMES_MS = 35;
+  const COPIES = 3;
+  const wait = async (ms = FRAMES_MS) =>
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  const tap = async (key: number) => {
+    uIOhook.keyToggle(key, "down");
+    await wait();
+    uIOhook.keyToggle(key, "up");
+  };
 
+  if (throughChat) {
+    await tap(UiohookKey.Enter);
+    await wait(2 * FRAMES_MS);
+  }
   uIOhook.keyToggle(UiohookKey.Ctrl, "down");
-  await wait();
-  uIOhook.keyToggle(UiohookKey.C, "down");
-  await wait();
-  uIOhook.keyToggle(UiohookKey.C, "up");
-  await wait();
-  uIOhook.keyToggle(UiohookKey.Ctrl, "up");
+  try {
+    for (let i = 0; i < COPIES; i += 1) {
+      await wait();
+      await tap(UiohookKey.C);
+    }
+    await wait();
+  } finally {
+    uIOhook.keyToggle(UiohookKey.Ctrl, "up");
+  }
+  if (throughChat) {
+    await wait();
+    // closes it again, there is nothing written to send
+    await tap(UiohookKey.Enter);
+  }
 }
 
 function isStashArea(mouse: UiohookWheelEvent, poeWindow: GameWindow): boolean {
