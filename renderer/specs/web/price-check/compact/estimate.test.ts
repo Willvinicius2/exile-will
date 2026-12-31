@@ -8,9 +8,10 @@ import { createTestCreateOptions } from "@specs/helper";
 import type { PricingResult } from "@/web/price-check/trade/pathofexile-trade";
 import {
   createSimilarRequest,
-  matchSteps,
+  MAX_COUNTED,
   modChoices,
   priceRange,
+  searchSteps,
   sellerPrices,
 } from "@/web/price-check/compact/estimate";
 import { pickCurrentLeague } from "@/web/background/Leagues";
@@ -32,6 +33,16 @@ const listing = (
   priceAmount: number,
   priceCurrency = "divine",
 ) => ({ accountName, priceAmount, priceCurrency }) as PricingResult;
+
+function ringChoices() {
+  const item = parseClipboard(RareWithImplicit.rawText)._unsafeUnwrap();
+  const { presets, active } = createPresets(item, {
+    ...createTestCreateOptions(),
+    searchStatRange: 15,
+  } as Parameters<typeof createPresets>[1]);
+  const preset = presets.find((p) => p.id === active)!;
+  return { choices: modChoices(preset.stats, true), preset, item };
+}
 
 describe("compact price", () => {
   beforeEach(async () => {
@@ -60,7 +71,10 @@ describe("compact price", () => {
 
     const choices = modChoices(preset.stats, true);
     expect(choices.length).toBeGreaterThanOrEqual(3);
-    expect(choices.every((c) => c.enabled && !c.stat.disabled)).toBe(true);
+    expect(choices.every((c) => !c.stat.disabled)).toBe(true);
+    expect(
+      choices.filter((c) => c.enabled && !c.isProperty).length,
+    ).toBeLessThanOrEqual(MAX_COUNTED);
 
     const [first, second] = choices.filter((c) => !c.isProperty);
     first.stat.roll!.min = 7;
@@ -71,9 +85,8 @@ describe("compact price", () => {
       2,
     );
     const count = query.stats.find(
-      (group) => group.type === "count" && group.value?.min === 2,
+      (group) => group.type === "and" && group.filters.length === 2,
     )!;
-    expect(count.filters).toHaveLength(2);
     expect(count.filters[0].value?.min).toBe(7);
   });
 
@@ -82,14 +95,52 @@ describe("compact price", () => {
     expect(JSON.stringify(query.filters)).toContain('"dps":{"min":');
   });
 
-  it("relaxes the number of matching modifiers, at most 2 searches", () => {
-    expect(matchSteps(6)).toEqual([5, 3]);
-    expect(matchSteps(4)).toEqual([4, 2]);
-    expect(matchSteps(1)).toEqual([1]);
-    expect(matchSteps(0)).toEqual([0]);
-    expect(matchSteps(6, "price")).toEqual([4, 3]);
-    expect(matchSteps(3, "price")).toEqual([2]);
-    expect(matchSteps(1, "price")).toEqual([1]);
+  it("never asks for something that the trade site refuses", () => {
+    const { choices, preset, item } = ringChoices();
+    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+    const many = [...mods, ...mods, ...mods]
+      .slice(0, 6)
+      .map((stat) => ({ ...stat }));
+    expect(many).toHaveLength(6);
+    for (let total = 1; total <= many.length; total += 1) {
+      const picked = many.slice(0, total);
+      for (let needed = 1; needed <= total; needed += 1) {
+        const steps = searchSteps([], picked, needed);
+        expect(steps.length).toBeLessThanOrEqual(2);
+        for (const { stats, matching } of steps) {
+          const { query } = createSimilarRequest(
+            preset.filters,
+            stats,
+            item,
+            matching,
+          );
+          for (const group of query.stats) {
+            if (group.type === "count" && group.value) {
+              expect(group.filters.length).toBeLessThanOrEqual(MAX_COUNTED);
+            }
+          }
+        }
+      }
+    }
+    // all of them at once is fine
+    const [all, looser] = searchSteps([], many, 6);
+    expect(all.matching).toBe(6);
+    expect(looser).toMatchObject({ matching: 3 });
+  });
+
+  it("searches without a minimum", () => {
+    const { choices, preset, item } = ringChoices();
+    const [first] = choices.filter((c) => !c.isProperty);
+    expect(first.firstMin).toBe(first.stat.roll!.min);
+    first.stat.roll!.min = undefined;
+    const { query } = createSimilarRequest(
+      preset.filters,
+      [first.stat],
+      item,
+      1,
+    );
+    const sent = query.stats.flatMap((group) => group.filters);
+    expect(sent.at(-1)!.value?.min).toBeUndefined();
   });
 
   it("keeps one price per seller and skips unknown currency", () => {

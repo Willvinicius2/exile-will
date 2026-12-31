@@ -13,8 +13,13 @@ import {
 } from "../trade/pathofexile-trade";
 import type { ModChoice } from "./types";
 
-/** Listing counts below this are not enough to call it a market price. */
-export const ENOUGH_LISTINGS = 3;
+/** With fewer than this the list goes on with the less similar ones. */
+export const ENOUGH_LISTINGS = 10;
+/**
+ * Without a login the trade site refuses "at least X of Y" for more modifiers
+ * than this, whatever the X. Asking for all of them has no such limit.
+ */
+export const MAX_COUNTED = 4;
 /**
  * Item properties worth searching by. Everything else (aps, crit, block...)
  * is already implied by these or by the modifiers.
@@ -30,6 +35,24 @@ const KEY_PROPERTIES = new Set([
 
 /** Rolls together with other modifiers and adds nothing to the price. */
 const WORTHLESS_STAT = /light radius/i;
+
+/** What moves the price of most items, the rest is only nice to have. */
+const VALUABLE_STAT =
+  /\blife\b(?!.*(regen|leech|flask))|energy shield|spirit|level of|movement speed|critical|(attack|cast) speed|(increased|adds|gain|deals?) .*damage|rarity/i;
+const USEFUL_STAT = /resistance|penetrat|armour|evasion|accuracy|mana/i;
+
+function importance({ statRef }: StatFilter) {
+  if (VALUABLE_STAT.test(statRef)) return 2;
+  return USEFUL_STAT.test(statRef) ? 1 : 0;
+}
+
+/** The ones to compare by when the trade site doesn't take them all. */
+export function mostImportant(stats: StatFilter[]): StatFilter[] {
+  const best = [...stats]
+    .sort((a, b) => importance(b) - importance(a))
+    .slice(0, MAX_COUNTED);
+  return stats.filter((stat) => best.includes(stat));
+}
 
 const isInternal = (stat: StatFilter) =>
   INTERNAL_TRADE_IDS.includes(stat.tradeId[0]);
@@ -61,33 +84,54 @@ export function modChoices(
   stats: StatFilter[],
   compareMods: boolean,
 ): ModChoice[] {
-  return stats.flatMap((stat) => {
+  const choices = stats.flatMap((stat) => {
     const enabled = compareMods || !stat.disabled;
     const { required, similar } = splitStats([stat]);
     return [
       ...required.map((stat) => ({ stat, enabled, isProperty: true })),
       ...similar.map((stat) => ({ stat, enabled, isProperty: false })),
-    ];
+    ].map((choice) => ({ ...choice, firstMin: choice.stat.roll?.min }));
   });
+  if (compareMods) {
+    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+    const best = mostImportant(mods);
+    for (const choice of choices) {
+      choice.enabled = choice.isProperty || best.includes(choice.stat);
+    }
+  }
+  return choices;
+}
+
+/** How many modifiers have to match at first. The price alone starts looser. */
+export function firstMatching(total: number, purpose: "list" | "price") {
+  return purpose === "price" && total > 2 ? total - 1 : total;
+}
+
+export interface SearchStep {
+  stats: StatFilter[];
+  matching: number;
 }
 
 /**
- * How many modifiers have to match, first strict and then loose.
- * Five or six exact modifiers practically never match anything, so skip that.
- * Never more than two: the trade site allows 30 searches per 5 minutes, and
- * each one is another wait for the player. The price alone starts looser, so
- * one search is usually enough.
+ * First strict and then loose. Never more than two: the trade site allows 30
+ * searches per 5 minutes, and each one is another wait for the player.
  */
-export function matchSteps(
-  total: number,
-  purpose: "list" | "price" = "list",
-): number[] {
-  if (total === 0) return [0];
-  const strict = total >= 5 ? total - 1 : total;
-  const lowest = Math.max(1, Math.ceil(total / 2));
-  const start =
-    purpose === "price" && total > 2 ? Math.max(lowest, strict - 1) : strict;
-  return start > lowest ? [start, lowest] : [start];
+export function searchSteps(
+  properties: StatFilter[],
+  mods: StatFilter[],
+  needed: number,
+): SearchStep[] {
+  if (mods.length > MAX_COUNTED) {
+    const best = mostImportant(mods);
+    return [
+      { stats: [...properties, ...mods], matching: mods.length },
+      { stats: [...properties, ...best], matching: MAX_COUNTED - 1 },
+    ];
+  }
+  const stats = [...properties, ...mods];
+  const strict = { stats, matching: needed };
+  const lowest = Math.ceil(mods.length / 2);
+  return needed > lowest ? [strict, { stats, matching: lowest }] : [strict];
 }
 
 export function createSimilarRequest(
@@ -99,11 +143,12 @@ export function createSimilarRequest(
   const { required, similar } = splitStats(stats);
   const body = createTradeRequest(filters, required, item);
   if (similar.length && matching > 0) {
-    body.query.stats.push({
-      type: "count",
-      value: { min: matching },
-      filters: similar.map((stat) => tradeIdToQuery(stat.tradeId[0], stat)),
-    });
+    const filters = similar.map((s) => tradeIdToQuery(s.tradeId[0], s));
+    body.query.stats.push(
+      matching >= similar.length
+        ? { type: "and", filters }
+        : { type: "count", value: { min: matching }, filters },
+    );
   }
   return body;
 }

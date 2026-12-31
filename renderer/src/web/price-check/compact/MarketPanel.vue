@@ -85,71 +85,82 @@
           <i v-if="searching" class="fas fa-circle-notch fa-spin text-3xl" />
           {{ emptyText }}
         </div>
-        <div v-else ref="listEl" :class="$style.list" @scroll="onScroll">
-          <div
-            v-for="(row, idx) in rows"
-            :key="row.id"
-            :class="[$style.card, { [$style.cardOpen]: openedId === row.id }]"
-            :data-picked="isPicked('row', idx)"
-          >
-            <button
-              :class="$style.row"
-              :disabled="!row.listing?.displayItem"
-              @click="
-                toggleItem(
-                  ($event.currentTarget as HTMLElement).parentElement!,
-                  row.id,
-                )
-              "
-            >
-              <span :class="$style.cost">
-                <span :class="$style.amount">{{ row.amount }}</span>
-                <currency-icon :currency="row.currency" class="h-7 w-7" />
-              </span>
-              <span class="min-w-0 flex-1 text-left">
-                <span class="flex items-center gap-2">
-                  <span :class="$style.name">
-                    <template v-if="row.stock"
-                      >{{ row.stock }} em estoque</template
-                    >
-                    <template v-else>{{
-                      row.listing?.displayItem?.title[0]
-                    }}</template>
-                  </span>
-                  <span v-if="row.isNew" :class="$style.new">novo</span>
-                  <span class="flex-1" />
-                  <i
-                    v-if="row.listing?.isInstantBuyout"
-                    class="fas fa-bolt text-xs text-purple-300"
-                    title="Compra direta, sem falar com o vendedor"
-                  />
-                  <span :class="$style.age">{{
-                    timeAgo(row.indexed, now)
-                  }}</span>
-                </span>
-                <span
-                  v-if="openedId !== row.id && previewMods(row).length"
-                  :class="$style.preview"
-                >
-                  <span v-for="(mod, i) in previewMods(row)" :key="i">{{
-                    mod.text
-                  }}</span>
-                </span>
-                <span v-else-if="row.stock" :class="$style.age">{{
-                  row.seller
-                }}</span>
-              </span>
-            </button>
+        <div
+          v-else
+          ref="listEl"
+          :class="[$style.list, { [$style.listOld]: searching }]"
+          @scroll="onScroll"
+        >
+          <template v-for="(row, idx) in rows" :key="row.id">
             <div
-              v-if="openedId === row.id && row.listing"
-              class="px-2 pb-2 text-base"
+              v-if="row.isLooser && !rows[idx - 1]?.isLooser"
+              :class="$style.divider"
             >
-              <tooltip-item class="w-full" hide-icon :result="row.listing" />
-              <div class="mt-1 text-center" :class="$style.age">
-                Vendedor: {{ row.listing.accountName }}
+              Menos parecidos com o seu
+            </div>
+            <div
+              :class="[$style.card, { [$style.cardOpen]: openedId === row.id }]"
+              :data-picked="isPicked('row', idx)"
+            >
+              <button
+                :class="$style.row"
+                :disabled="!row.listing?.displayItem"
+                @click="
+                  toggleItem(
+                    ($event.currentTarget as HTMLElement).parentElement!,
+                    row.id,
+                  )
+                "
+              >
+                <span :class="$style.cost">
+                  <span :class="$style.amount">{{ row.amount }}</span>
+                  <currency-icon :currency="row.currency" class="h-7 w-7" />
+                </span>
+                <span class="min-w-0 flex-1 text-left">
+                  <span class="flex items-center gap-2">
+                    <span :class="$style.name">
+                      <template v-if="row.stock"
+                        >{{ row.stock }} em estoque</template
+                      >
+                      <template v-else>{{
+                        row.listing?.displayItem?.title[0]
+                      }}</template>
+                    </span>
+                    <span v-if="row.isNew" :class="$style.new">novo</span>
+                    <span class="flex-1" />
+                    <i
+                      v-if="row.listing?.isInstantBuyout"
+                      class="fas fa-bolt text-xs text-purple-300"
+                      title="Compra direta, sem falar com o vendedor"
+                    />
+                    <span :class="$style.age">{{
+                      timeAgo(row.indexed, now)
+                    }}</span>
+                  </span>
+                  <span
+                    v-if="openedId !== row.id && previewMods(row).length"
+                    :class="$style.preview"
+                  >
+                    <span v-for="(mod, i) in previewMods(row)" :key="i">{{
+                      mod.text
+                    }}</span>
+                  </span>
+                  <span v-else-if="row.stock" :class="$style.age">{{
+                    row.seller
+                  }}</span>
+                </span>
+              </button>
+              <div
+                v-if="openedId === row.id && row.listing"
+                class="px-2 pb-2 text-base"
+              >
+                <tooltip-item class="w-full" hide-icon :result="row.listing" />
+                <div class="mt-1 text-center" :class="$style.age">
+                  Vendedor: {{ row.listing.accountName }}
+                </div>
               </div>
             </div>
-          </div>
+          </template>
           <div v-if="hasMore" class="py-2 text-center" :class="$style.age">
             Carregando mais…
           </div>
@@ -171,6 +182,20 @@
             Todos
           </button>
         </div>
+        <div v-if="withRoll.length" :class="$style.segments">
+          <button
+            :class="{ [$style.segmentOn]: !isAnyValue }"
+            @click="setAnyValue(false)"
+          >
+            Com mínimo
+          </button>
+          <button
+            :class="{ [$style.segmentOn]: isAnyValue }"
+            @click="setAnyValue(true)"
+          >
+            Qualquer valor
+          </button>
+        </div>
         <div class="flex items-baseline justify-between px-3 pb-1">
           <span :class="$style.label">Comparar por</span>
           <span :class="$style.age">mínimo</span>
@@ -187,51 +212,59 @@
                 type="checkbox"
                 :class="$style.switch"
                 :checked="choice.enabled"
-                :disabled="searching"
                 @change="toggle(choice)"
               />
               <span>{{ modText(choice.stat) }}</span>
             </label>
-            <input
-              v-if="choice.stat.roll"
-              v-model.number="choice.stat.roll.min"
-              type="number"
-              step="any"
-              :disabled="searching"
-              :class="$style.min"
-              @focus="($event.target as HTMLInputElement).select()"
-              @keydown.enter="search"
-            />
+            <span v-if="choice.stat.roll" class="flex shrink-0 items-center">
+              <input
+                v-model.number="choice.stat.roll.min"
+                type="number"
+                step="any"
+                placeholder="qualquer"
+                :class="$style.min"
+                @focus="($event.target as HTMLInputElement).select()"
+                @change="searchSoon"
+                @keydown.enter="search"
+              />
+              <button
+                :class="$style.clearMin"
+                :title="
+                  hasMin(choice) ? 'Tirar o mínimo' : 'Voltar o valor do item'
+                "
+                @click="toggleMin(choice)"
+              >
+                <i
+                  class="fas text-xs"
+                  :class="hasMin(choice) ? 'fa-times' : 'fa-undo'"
+                />
+              </button>
+            </span>
           </div>
         </div>
         <div :class="$style.actions">
           <div
-            v-if="countable > 1"
+            v-if="canCount"
             class="mb-3 flex items-center gap-2"
             :data-picked="isPicked('needed')"
           >
             <span class="flex-1">Ter pelo menos</span>
-            <button
-              :class="$style.step"
-              :disabled="searching"
-              @click="setNeeded(needed - 1)"
-            >
+            <button :class="$style.step" @click="changeNeeded(needed - 1)">
               −
             </button>
             <span class="w-12 text-center font-bold"
               >{{ needed }} de {{ countable }}</span
             >
-            <button
-              :class="$style.step"
-              :disabled="searching"
-              @click="setNeeded(needed + 1)"
-            >
+            <button :class="$style.step" @click="changeNeeded(needed + 1)">
               +
             </button>
           </div>
+          <div v-else-if="countable > 1" class="mb-3" :class="$style.hint">
+            Com mais de {{ MAX_COUNTED }} marcados, o site só busca itens com
+            todos eles.
+          </div>
           <button
             :class="$style.search"
-            :disabled="searching"
             :data-picked="isPicked('search')"
             @click="search"
           >
@@ -247,7 +280,7 @@
     <footer v-if="gamepad" :class="$style.hints">
       <span><b>A</b> marcar ou abrir</span>
       <span><b>LB</b> <b>RB</b> mudar o valor</span>
-      <span><b>X</b> pesquisar</span>
+      <span><b>X</b> tirar o mínimo</span>
       <span><b>B</b> fechar</span>
     </footer>
   </div>
@@ -268,6 +301,7 @@ import {
 import TooltipItem from "../trade/TooltipItem.vue";
 import { movePick, PickedLine, stepMin } from "./gamepad";
 import { timeAgo } from "./age";
+import { MAX_COUNTED } from "./estimate";
 import CurrencyIcon from "./CurrencyIcon.vue";
 import UpdateButton from "@/web/ui/UpdateButton.vue";
 import { APP_NAME } from "@/web/app";
@@ -328,29 +362,75 @@ const countable = computed(
   () => props.choices.filter((c) => c.enabled && !c.isProperty).length,
 );
 
+/** The trade site refuses "at least" for more of them. */
+const canCount = computed(
+  () => countable.value > 1 && countable.value <= MAX_COUNTED,
+);
+
 function toggle(choice: ModChoice) {
   const wantedAll = props.needed >= countable.value;
   choice.enabled = !choice.enabled;
-  if (choice.isProperty) return;
-  // an explicit choice means "these ones", until the player loosens it
-  setNeeded(wantedAll || !choice.enabled ? countable.value : props.needed + 1);
+  if (!choice.isProperty) {
+    // an explicit choice means "these ones", until the player loosens it
+    setNeeded(
+      wantedAll || !choice.enabled ? countable.value : props.needed + 1,
+    );
+  }
+  searchSoon();
 }
 
 function setNeeded(value: number) {
-  emit(
-    "update:needed",
-    Math.max(Math.min(1, countable.value), Math.min(value, countable.value)),
-  );
+  const least =
+    countable.value > MAX_COUNTED
+      ? countable.value
+      : Math.min(1, countable.value);
+  emit("update:needed", Math.max(least, Math.min(value, countable.value)));
+}
+function changeNeeded(value: number) {
+  setNeeded(value);
+  searchSoon();
+}
+
+const withRoll = computed(() => props.choices.filter((c) => c.stat.roll));
+const hasMin = ({ stat }: ModChoice) => typeof stat.roll?.min === "number";
+const isAnyValue = computed(() => !withRoll.value.some(hasMin));
+
+function setMin(choice: ModChoice, isWanted: boolean) {
+  const { roll } = choice.stat;
+  if (!roll) return;
+  if (!isWanted) roll.min = undefined;
+  else if (!hasMin(choice)) roll.min = choice.firstMin ?? roll.value;
+}
+function toggleMin(choice: ModChoice) {
+  setMin(choice, !hasMin(choice));
+  searchSoon();
+}
+function setAnyValue(value: boolean) {
+  if (isAnyValue.value === value) return;
+  for (const choice of withRoll.value) setMin(choice, !value);
+  searchSoon();
+}
+
+/** Gives time to change more than one, each search counts for the limit. */
+const SEARCH_AFTER_MS = 800;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let wantedKey = "";
+function searchSoon() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    if (compareKey() !== wantedKey) search();
+  }, SEARCH_AFTER_MS);
 }
 
 function search() {
-  if (props.searching) return;
+  clearTimeout(searchTimer);
+  wantedKey = compareKey();
   listEl.value?.scrollTo({ top: 0 });
   emit("search");
 }
 
 function setBuyoutOnly(value: boolean) {
-  if (props.searching || props.buyoutOnly === value) return;
+  if (props.buyoutOnly === value) return;
   emit("update:buyoutOnly", value);
   nextTick(search);
 }
@@ -413,6 +493,8 @@ watch(
   () => props.checkCount,
   () => {
     refreshes = 0;
+    wantedKey = "";
+    clearTimeout(searchTimer);
   },
 );
 
@@ -476,7 +558,7 @@ const pick = shallowRef<PickedLine>({ kind: "row", idx: 0 });
 
 const layout = computed(() => ({
   mods: props.choices.length,
-  hasNeeded: countable.value > 1,
+  hasNeeded: canCount.value,
   rows: props.rows.length,
 }));
 
@@ -513,7 +595,11 @@ function onGamepad(button: GamepadButton) {
       });
       break;
     case "X":
-      search();
+      if (kind === "mod" && props.choices[idx].stat.roll) {
+        toggleMin(props.choices[idx]);
+      } else {
+        search();
+      }
       break;
     case "A":
       if (kind === "row") {
@@ -522,17 +608,19 @@ function onGamepad(button: GamepadButton) {
         if (card && row?.listing?.displayItem) toggleItem(card, row.id);
       } else if (kind === "search") {
         search();
-      } else if (kind === "mod" && !props.searching) {
+      } else if (kind === "mod") {
         toggle(props.choices[idx]);
       }
       break;
     case "LB":
     case "RB": {
-      if (props.searching) return;
       const direction = button === "RB" ? 1 : -1;
       const roll = kind === "mod" ? props.choices[idx].stat.roll : undefined;
-      if (kind === "needed") setNeeded(props.needed + direction);
-      else if (roll) roll.min = stepMin(roll, direction);
+      if (kind === "needed") changeNeeded(props.needed + direction);
+      else if (roll) {
+        roll.min = stepMin(roll, direction);
+        searchSoon();
+      }
       break;
     }
   }
@@ -543,6 +631,7 @@ const gamepadEvents = Host.onEvent("MAIN->OVERLAY::gamepad", (e) => {
 });
 onUnmounted(() => {
   gamepadEvents.abort();
+  clearTimeout(searchTimer);
 });
 </script>
 
@@ -664,6 +753,17 @@ onUnmounted(() => {
   @apply min-h-0 flex-1 overflow-y-auto pb-3 pl-4 pr-2;
 }
 
+/** Not the answer to the search that is running. */
+.listOld {
+  opacity: 0.45;
+}
+
+.divider {
+  @apply mb-2 mt-3 text-base;
+  font-weight: 600;
+  color: #d8b4fe;
+}
+
 .card {
   @apply mb-2 overflow-hidden rounded-xl;
   background: rgba(168, 85, 247, 0.09);
@@ -723,12 +823,12 @@ onUnmounted(() => {
 
 .mods {
   @apply mb-3 mr-4 flex shrink-0 flex-col overflow-hidden rounded-xl;
-  width: 20rem;
+  width: 22rem;
   background: rgba(8, 3, 17, 0.55);
 }
 
 .segments {
-  @apply m-3 flex rounded-full p-1 text-sm;
+  @apply mx-3 mb-2 mt-3 flex rounded-full p-1 text-sm;
   background: rgba(168, 85, 247, 0.14);
 
   button {
@@ -786,7 +886,7 @@ onUnmounted(() => {
 }
 
 .min {
-  @apply w-14 shrink-0 rounded-md px-1 text-center;
+  @apply w-16 shrink-0 rounded-md px-1 text-center;
   background: #2a1846;
   appearance: textfield;
 
@@ -797,6 +897,20 @@ onUnmounted(() => {
   &::-webkit-inner-spin-button {
     appearance: none;
   }
+}
+
+.clearMin {
+  @apply h-7 w-7 shrink-0 rounded-full;
+  color: #c4b1e6;
+
+  &:hover {
+    color: #fff;
+    background: #6b21a8;
+  }
+}
+
+.hint {
+  color: #c4b1e6;
 }
 
 .actions {

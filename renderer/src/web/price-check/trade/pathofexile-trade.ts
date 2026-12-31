@@ -17,6 +17,7 @@ import {
   adjustRateLimits,
   RATE_LIMIT_RULES,
   preventQueueCreation,
+  throwIfLimited,
 } from "./common";
 import {
   pseudoStatByRef,
@@ -1323,6 +1324,7 @@ export async function requestTradeResultList(
       },
     );
     adjustRateLimits(RATE_LIMIT_RULES.SEARCH, response.headers);
+    throwIfLimited(response);
 
     const _data = (await response.json()) as TradeResponse<SearchResult>;
     if (_data.error) {
@@ -1359,6 +1361,7 @@ export async function requestResults(
       `${getTradeEndpoint()}/api/trade2/fetch/${resultIds.join(",")}?query=${queryId}`,
     );
     adjustRateLimits(RATE_LIMIT_RULES.FETCH, response.headers);
+    throwIfLimited(response);
 
     const _data = (await response.json()) as TradeResponse<{
       result: Array<FetchResult | null>;

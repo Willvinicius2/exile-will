@@ -147,6 +147,13 @@ function _adjustRateLimits(
   }
 }
 
+/** The site answers with a text in the language of the player. */
+export function throwIfLimited(response: Response) {
+  if (response.status !== 429) return;
+  const seconds = Number(response.headers.get("retry-after")) || 60;
+  throw new Error(`Retry after ${seconds} seconds`);
+}
+
 export function preventQueueCreation(
   targets: Array<{ count: number; limiters: Iterable<RateLimiter> }>,
 ) {

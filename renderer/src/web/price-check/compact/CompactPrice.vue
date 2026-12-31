@@ -13,7 +13,7 @@
         :choices="choices"
         :possible="possible"
         :rows="view.rows ?? []"
-        :empty-text="searching ? 'Procurando no mercado…' : 'Nenhum anúncio'"
+        :empty-text="searching ? 'Procurando no mercado…' : emptyText"
         :searching="searching"
         :updated-at="view.updatedAt"
         :has-more="hasMore"
@@ -101,9 +101,11 @@ import { execBulkSearch } from "../trade/pathofexile-bulk";
 import {
   createSimilarRequest,
   ENOUGH_LISTINGS,
-  matchSteps,
+  firstMatching,
   modChoices,
   priceRange,
+  SearchStep,
+  searchSteps,
   sellerPrices,
   shouldCompareMods,
 } from "./estimate";
@@ -165,13 +167,25 @@ const choices = ref<ModChoice[]>([]);
 const needed = shallowRef(0);
 const buyoutOnly = shallowRef(true);
 const isExchange = shallowRef(false);
-/** Everything the last search found, only a part of it is on screen. */
-const lastSearch = shallowRef<{
+interface Found {
   id: string;
   ids: string[];
   listings: PricingResult[];
-} | null>(null);
-let filters: ItemFilters | null = null;
+  total: number;
+  inexact?: boolean;
+  step: Step;
+}
+interface Step extends SearchStep {
+  filters: ItemFilters;
+}
+/** What the player asked for, only a part of it is on screen. */
+const exact = shallowRef<Found | null>(null);
+/** Shown after the exact ones when there are only a few of those. */
+const looser = shallowRef<Found | null>(null);
+/** The one that goes on when the player gets to the end of the list. */
+const lastSearch = computed(() => looser.value ?? exact.value);
+/** An unidentified item is searched for in more than one way. */
+let variants: ItemFilters[] | null = null;
 let checkId = 0;
 /** For the panel: a new item was checked, even if it is the same one. */
 const checkCount = shallowRef(0);
@@ -193,8 +207,9 @@ watch(
     choices.value = [];
     searching.value = false;
     isRefreshing = false;
-    lastSearch.value = null;
-    filters = null;
+    exact.value = null;
+    looser.value = null;
+    variants = null;
     buyoutOnly.value = widget.value.listingType === "securable";
     isExchange.value = Boolean(item && props.showList && tradeTag(item));
     if (!props.isShown) {
@@ -244,6 +259,13 @@ async function check(item: ParsedItem, id: number) {
     if (isExchange.value) {
       await listExchange(item, isCurrent, show, {});
     } else {
+      const { filters, stats } = itemPreset(item);
+      choices.value = modChoices(stats, shouldCompareMods(item));
+      needed.value = firstMatching(
+        enabledMods().length,
+        props.showList ? "list" : "price",
+      );
+      variants = unidentifiedSteps(item, filters);
       await searchTrade(item, known, isCurrent, show);
     }
   } catch (e) {
@@ -255,15 +277,16 @@ async function check(item: ParsedItem, id: number) {
 
 /**
  * The player changed what to compare by, or wants the newest listings.
- * @param opts.quiet leaves everything on screen until there is an answer
+ * A change doesn't wait for the search that it makes useless.
+ * @param refresh keeps what is on screen until there is an answer
  */
-async function searchAgain(opts?: { quiet: boolean }) {
+async function searchAgain(refresh?: { quiet: boolean }) {
   const item = checked.value;
-  if (!item || searching.value) return;
-  const quiet = opts?.quiet ?? false;
+  if (!item || (refresh && searching.value)) return;
+  const quiet = refresh?.quiet ?? false;
   if (quiet && isRefreshing) return;
   checkId += 1;
-  if (!filters && !isExchange.value) {
+  if (!variants && !isExchange.value) {
     // the first check did not get as far as the search
     if (!quiet) check(item, checkId);
     return;
@@ -281,13 +304,13 @@ async function searchAgain(opts?: { quiet: boolean }) {
       await listExchange(item, isCurrent, show, { quiet });
       return;
     }
-    filters!.trade.listingType = listingType();
-    const matching = needed.value;
-    const found = await searchOnce(item, matching, isCurrent, show, { quiet });
-    if (!found) show({ text: "Ninguém vendendo assim", updatedAt: Date.now() });
+    variants![0].trade.listingType = listingType();
+    await searchTrade(item, null, isCurrent, show, { quiet });
   } catch (e) {
     if (quiet) return;
-    show({ ...before, ...withKnown(before, errorView((e as Error).message)) });
+    const problem = errorView((e as Error).message);
+    // the old listings would look like the answer to the new search
+    show(refresh ? { ...before, ...withKnown(before, problem) } : problem);
   } finally {
     if (isCurrent()) {
       searching.value = false;
@@ -324,9 +347,8 @@ async function loadMore() {
     // sold listings are not in the answer, but they have to be skipped too
     search.ids.splice(from, PAGE, ...listings.map((l) => l.id));
     search.listings.push(...listings);
-    triggerRef(lastSearch);
-    const all = search.listings.filter(isForSale).map(toRow);
-    view.value = { ...view.value, rows: all };
+    triggerRef(search === looser.value ? looser : exact);
+    view.value = { ...view.value, rows: foundRows() };
   } catch (e) {
     console.warn(e);
   } finally {
@@ -471,57 +493,73 @@ async function searchTrade(
   known: View | null,
   isCurrent: () => boolean,
   show: (value: View) => void,
+  opts: { quiet?: boolean } = {},
 ) {
-  const compareMods = shouldCompareMods(item);
-  const preset = itemPreset(item);
-  filters = preset.filters;
-  choices.value = modChoices(preset.stats, compareMods);
-  const total = enabledMods().length;
-  const steps = compareMods
-    ? matchSteps(total, props.showList ? "list" : "price").map((matching) => ({
-        matching,
-        filters: preset.filters,
-      }))
-    : unidentifiedSteps(item, preset.filters).map((filters) => ({
-        matching: total,
-        filters,
-      }));
+  const enabled = choices.value.filter((c) => c.enabled);
+  const properties = enabled.filter((c) => c.isProperty).map((c) => c.stat);
+  const mods = enabledMods().map((c) => c.stat);
+  const steps: Step[] =
+    variants!.length > 1
+      ? variants!.map((filters) => ({
+          filters,
+          stats: [...properties, ...mods],
+          matching: needed.value,
+        }))
+      : searchSteps(properties, mods, needed.value).map((step) => ({
+          ...step,
+          filters: variants![0],
+        }));
 
-  let best = false;
-  for (const { matching, filters: wanted } of steps) {
-    needed.value = matching;
-    filters = wanted;
-    let found: { total: number } | null;
+  const first = await searchOnce(item, steps[0], isCurrent, show, {
+    known,
+    ...opts,
+  });
+  if (!isCurrent()) return;
+  if (opts.quiet) {
+    // another search every time would use up the limit of the trade site
+    if (first) exact.value = first;
+    if (exact.value) show(foundView(opts));
+    return;
+  }
+
+  exact.value = first;
+  looser.value = null;
+  if (first) show(foundView());
+  const enough = props.showList ? ENOUGH_LISTINGS : 1;
+  if (steps.length > 1 && (first?.listings.length ?? 0) < enough) {
+    let more: Found | null;
     try {
-      found = await searchOnce(item, matching, isCurrent, show, {
-        known: best ? null : known,
+      more = await searchOnce(item, steps[1], isCurrent, show, {
+        known: first ? null : known,
       });
     } catch (e) {
       // a looser search is only a bonus once there is a price
-      if (best) return;
+      if (first) {
+        if (isCurrent()) show(foundView());
+        return;
+      }
       throw e;
     }
     if (!isCurrent()) return;
-    best ||= found !== null;
-    // for the price alone, a second search is only worth it without any
-    if (found && (!props.showList || found.total >= ENOUGH_LISTINGS)) return;
+    looser.value = more;
+    if (more) show(foundView());
   }
+  if (first || looser.value) return;
 
-  if (!best) {
-    if (known) {
-      show({ ...known, detail: "nenhum à venda agora" });
-      return;
-    }
-    const names = possible.value.map((unique) => unique.name);
-    show({
-      text: names.length ? "Nenhum sem identificar" : "Nenhum parecido à venda",
-      detail: names.length
-        ? `Pode ser ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`
-        : widget.value.hotkeyLocked
-          ? `${widget.value.hotkeyLocked} abre a busca completa`
-          : undefined,
-    });
+  if (known) {
+    show({ ...known, detail: "nenhum à venda agora" });
+    return;
   }
+  const names = possible.value.map((unique) => unique.name);
+  show({
+    text: names.length ? "Nenhum sem identificar" : "Nenhum parecido à venda",
+    updatedAt: Date.now(),
+    detail: names.length
+      ? `Pode ser ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`
+      : widget.value.hotkeyLocked && !props.showList
+        ? `${widget.value.hotkeyLocked} abre a busca completa`
+        : undefined,
+  });
 }
 
 function enabledMods() {
@@ -557,14 +595,14 @@ async function waitForTurn<T>(
 /** @returns null when there is nothing to show for this search */
 async function searchOnce(
   item: ParsedItem,
-  matching: number,
+  step: Step,
   isCurrent: () => boolean,
   show: (value: View) => void,
   opts: { known?: View | null; quiet?: boolean },
-): Promise<{ total: number } | null> {
+): Promise<Found | null> {
   const league = leagues.selectedId.value!;
-  const stats = choices.value.filter((c) => c.enabled).map((c) => c.stat);
-  const request = createSimilarRequest(filters!, stats, item, matching);
+  const { filters, stats, matching } = step;
+  const request = createSimilarRequest(filters, stats, item, matching);
   // the list is asked for to see what is for sale at this moment
   const fresh = Boolean(props.showList);
 
@@ -580,37 +618,60 @@ async function searchOnce(
     accountName: AppConfig().accountName,
     fresh,
   });
-  if (!isCurrent()) return null;
-  const forSale = listings.filter(isForSale);
-
   if (!props.showList) await waitForPrices();
-  if (!isCurrent()) return null;
+  if (!isCurrent() || !listings.some(isForSale)) return null;
 
-  if (props.showList) {
-    lastSearch.value = {
-      id: found.id,
-      ids: [...listings.map((l) => l.id), ...found.result.slice(PAGE)],
-      listings,
-    };
-  }
+  return {
+    id: found.id,
+    ids: [...listings.map((l) => l.id), ...found.result.slice(PAGE)],
+    listings,
+    total: found.total,
+    inexact: found.inexact,
+    step,
+  };
+}
 
+/** The exact ones first, whatever they cost. */
+function foundRows(): Row[] {
+  const first = exact.value?.listings.filter(isForSale) ?? [];
+  const known = new Set(first.map((listing) => listing.id));
+  const rest = looser.value?.listings.filter(isForSale) ?? [];
+  return [
+    ...first.map(toRow),
+    ...rest
+      .filter((listing) => !known.has(listing.id))
+      .map((listing) => ({ ...toRow(listing), isLooser: first.length > 0 })),
+  ];
+}
+
+function foundView(opts: { quiet?: boolean } = {}): View {
+  const main = (exact.value ?? looser.value)!;
+  const forSale = main.listings.filter(isForSale);
   const range = priceRange(sellerPrices(forSale, toDivine));
-  if (!range && !forSale.length) return null;
-  const total = enabledMods().length;
-  const mods =
-    shouldCompareMods(item) && total
-      ? `${matching} de ${total} mods · `
-      : filters!.unidentified && !filters!.unidentified.disabled
+  const league = leagues.selectedId.value!;
+  const rest = exact.value && looser.value;
+  return {
+    ...(range ? rangePrice(range) : cheapest(forSale[0])),
+    rows: props.showList ? markNew(foundRows(), opts.quiet) : undefined,
+    detail:
+      describe(main) + (rest ? ` · ${countOf(rest)} menos parecidos` : ""),
+    siteUrl: `https://${getTradeEndpoint()}/trade2/search/poe2/${encodeURIComponent(league)}/${main.id}`,
+    updatedAt: Date.now(),
+  };
+}
+
+const countOf = ({ total, inexact }: Found) => `${total}${inexact ? "+" : ""}`;
+
+function describe(found: Found) {
+  const { matching, filters, stats } = found.step;
+  const mods = enabledMods().filter((c) => stats.includes(c.stat)).length;
+  const compared =
+    checked.value && shouldCompareMods(checked.value) && mods
+      ? `${matching} de ${mods} mods · `
+      : filters.unidentified && !filters.unidentified.disabled
         ? "sem identificar · "
         : "";
-  show({
-    ...(range ? rangePrice(range) : cheapest(forSale[0])),
-    rows: props.showList ? markNew(forSale.map(toRow), opts.quiet) : undefined,
-    detail: `${mods}${found.total}${found.inexact ? "+" : ""} à venda`,
-    siteUrl: `https://${getTradeEndpoint()}/trade2/search/poe2/${encodeURIComponent(league)}/${found.id}`,
-    updatedAt: Date.now(),
-  });
-  return { total: found.total };
+  return `${compared}${countOf(found)} à venda`;
 }
 
 /** Without exchange rates the listings can't be compared to each other. */
@@ -638,7 +699,7 @@ watch(
     if (!props.showList || !checked.value || !rows?.length) return;
     listPossible(checked.value);
     if (price && !isUnconverted) return;
-    const found = lastSearch.value;
+    const found = exact.value ?? looser.value;
     const range = found && priceRange(sellerPrices(found.listings, toDivine));
     view.value = {
       ...view.value,
@@ -646,7 +707,7 @@ watch(
       isUnconverted: !range && isUnconverted,
       detail: view.value.detail,
       rows: found
-        ? found.listings.filter(isForSale).map(toRow)
+        ? foundRows()
         : rows
             .map((row) => ({
               ...row,
@@ -702,6 +763,13 @@ function errorView(message: string): View {
     return {
       text: "Fora do trade",
       detail: "O trade oficial ainda não conhece este item",
+    };
+  }
+  // the same word in most of the languages of the site
+  if (/comple[xj]/i.test(message)) {
+    return {
+      text: "Atributos demais",
+      detail: "O site não aceita tantos de uma vez. Desmarque um.",
     };
   }
   return { text: "Erro no trade", detail: message.slice(0, 60) };
@@ -772,6 +840,11 @@ const panelStyle = computed(() => {
     width: `${width / scale}px`,
     height: `${height / scale}px`,
   };
+});
+
+const emptyText = computed(() => {
+  const { text, detail } = view.value;
+  return [text ?? "Nenhum anúncio", detail].filter(Boolean).join(". ");
 });
 
 const canCraft = computed(

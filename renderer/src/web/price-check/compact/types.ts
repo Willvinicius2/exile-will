@@ -1,4 +1,4 @@
-import type { StatFilter } from "../filters/interfaces";
+import type { StatFilter, StatFilterRoll } from "../filters/interfaces";
 import type { PricingResult } from "../trade/pathofexile-trade";
 
 export interface Row {
@@ -11,6 +11,8 @@ export interface Row {
   indexed: string;
   /** in divines, when the exchange rate is known */
   value?: number;
+  /** has less in common with the item than the ones before it */
+  isLooser?: boolean;
   /** was not there in the previous search */
   isNew?: boolean;
   seller?: string;
@@ -22,6 +24,8 @@ export interface Row {
 export interface ModChoice {
   stat: StatFilter;
   enabled: boolean;
+  /** the minimum before the player changed it */
+  firstMin?: StatFilterRoll["min"];
   /** energy shield, dps... always required when enabled */
   isProperty: boolean;
 }
