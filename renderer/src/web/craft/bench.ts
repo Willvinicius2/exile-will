@@ -14,11 +14,26 @@ export interface BenchTab {
   materials: BenchMaterial[];
 }
 
+/** The simulation waits for the player, nothing else can be used meanwhile. */
+export type BenchQuestion =
+  /** click on one modifier of the item, `answer` gets its `BenchMod.id` */
+  | { kind: "pick"; title: string; ids: string[] }
+  /** the Well of Souls: one of these stays, `answer` gets its `id` */
+  | {
+      kind: "reveal";
+      title: string;
+      options: BenchMod[];
+      /** Omen of Abyssal Echoes, `answer` gets "reroll" */
+      canReroll: boolean;
+    };
+
 export interface BenchMaterial {
   /** English name, the icon and the translated name come from it */
   ref: string;
   /** an omen is turned on, and is spent by the next item that uses it */
   kind: "use" | "omen";
+  /** slots with the same group stay together, like the three Chaos Orbs */
+  group?: string;
   /** one short sentence */
   does: string;
   /** why it can't be used on the item now, null when it can */
@@ -35,7 +50,7 @@ export interface BenchMod {
   gen: Generation;
   text: string;
   tier?: number;
-  kind?: "fractured" | "desecrated" | "crafted";
+  kind?: "fractured" | "desecrated" | "crafted" | "bloodmark";
   /** came with the last item that was used */
   isNew?: boolean;
   isWanted?: boolean;
@@ -46,6 +61,10 @@ export interface BenchItem {
   itemLevel: number;
   maxPerSide: number;
   mods: BenchMod[];
+  /** implicit and corrupted enchantments, shown above the modifiers */
+  implicits: string[];
+  /** quality and other lines that are not modifiers */
+  notes: string[];
   /** corrupted and so on, nothing else can be used */
   closed?: string;
 }
@@ -97,8 +116,11 @@ export interface BenchState {
   tabs: BenchTab[];
   suggestions: BenchSuggestion[];
   history: BenchStep[];
-  /** in divines, undefined while a price is not known */
+  question?: BenchQuestion;
+  /** in divines, sum of the known prices */
   spent?: number;
+  /** how many of the used items have no known price */
+  unpriced: number;
   /** where the chances come from, shown at the bottom */
   note: string;
 }
@@ -109,6 +131,8 @@ export interface Bench {
   /** uses the material on the item, with the omens that are on */
   use: (ref: string) => void;
   toggleOmen: (ref: string) => void;
+  /** answers `state.question` */
+  answer: (id: string) => void;
   undo: () => void;
   /** back to the item of the player */
   reset: () => void;
