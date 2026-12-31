@@ -1,4 +1,7 @@
 {
+  "coins": {
+    "hotkey": "Currency panel"
+  },
   "craft": {
     "hotkey": "Craft screen"
   },

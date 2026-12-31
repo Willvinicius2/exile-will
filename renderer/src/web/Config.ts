@@ -6,6 +6,7 @@ import type * as widget from "./overlay/widgets";
 import type { StashSearchWidget } from "./stash-search/widget";
 import type { ItemCheckWidget } from "./item-check/widget";
 import type { CraftWidget } from "./craft/widget";
+import type { CoinsWidget } from "./coins/widget";
 import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
@@ -729,6 +730,13 @@ function upgradeConfig(_config: Config): Config {
     });
   }
 
+  if (!config.widgets.some((w) => w.wmType === "coins")) {
+    config.widgets.push({
+      ...defaultConfig().widgets.find((w) => w.wmType === "coins")!,
+      wmId: Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1,
+    });
+  }
+
   /* eslint-enable */
 
   return config as unknown as Config;
@@ -815,6 +823,14 @@ function getConfigForHost(): HostConfig {
     actions.push({
       shortcut: craft.hotkey,
       action: { type: "copy-item", target: "craft", focusOverlay: true },
+    });
+  }
+  const coins = AppConfig<CoinsWidget>("coins");
+  if (coins?.found && coins.hotkey) {
+    actions.push({
+      shortcut: coins.hotkey,
+      keepModKeys: true,
+      action: { type: "trigger-event", target: `coins-toggle:${coins.wmId}` },
     });
   }
   const library = AppConfig("library") as LibraryWidget;

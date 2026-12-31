@@ -1,4 +1,7 @@
 {
+  "coins": {
+    "hotkey": "Painel de moedas"
+  },
   "craft": {
     "hotkey": "Tela de craft"
   },
