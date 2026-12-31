@@ -1,4 +1,4 @@
-import { onUnmounted, Ref, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, Ref, shallowRef, watch } from "vue";
 import type { ItemRarity, ParsedItem } from "@/parser";
 import { ModifierType, sumStatsByModType } from "@/parser/modifiers";
 import type { ParsedModifier } from "@/parser/advanced-mod-desc";
@@ -9,7 +9,6 @@ import {
 } from "@/parser/stat-translations";
 import { AppConfig } from "@/web/Config";
 import { useLeagues } from "@/web/background/Leagues";
-import { usePoeninja } from "@/web/background/Prices";
 import {
   createSimilarRequest,
   firstMatching,
@@ -34,8 +33,8 @@ import type { Sim, SimMod } from "./simulate";
 
 /**
  * What the item on the bench is worth: the price of the ones for sale that
- * have its modifiers. The same search as the price next to the mouse, made
- * again after each material, so one moment can be compared with another.
+ * have its modifiers. The same search as the price next to the mouse, for the
+ * moment that the player asks for.
  */
 
 const RANGE = /\((-?[\d.]+)-(-?[\d.]+)\)/g;
@@ -143,7 +142,7 @@ export function simToItem(item: ParsedItem, sim: Sim): ParsedItem {
 }
 
 export interface ItemValue {
-  /** "off" is before the first search and when it is paused */
+  /** "off" is before the player asks for it */
   state: "off" | "wait" | "ok" | "none" | "error";
   /** in divines, from the cheapest to the middle of the listings */
   range?: { min: number; max: number };
@@ -221,139 +220,93 @@ function keyOf(sim: Sim) {
   ]);
 }
 
-/** Time to use more than one material before the trade site is asked. */
-const SETTLE_MS = 1500;
-/** A wait this short is done here, a longer one is left to the player. */
+/** A wait this short is done here, a longer one is shown to the player. */
 const SHORT_WAIT_S = 10;
-/** The limit of the trade site is also what the price check has to use. */
-const SEARCHES = [
-  { max: 5, seconds: 60 },
-  { max: 12, seconds: 300 },
-];
+const NOT_ASKED: ItemValue = { state: "off" };
 
 /**
- * Follows the item on the bench. `first` is the item before any material.
- * @param isOn false while nobody looks at the bench
+ * The value of the item on the bench, only when the player asks: the limit of
+ * the trade site is also what the price check has to use.
+ * @param moments the item after each material, the last one is now
  */
 export function useItemValue(
   item: Ref<ParsedItem | null>,
-  now: Ref<Sim | null>,
-  start: Ref<Sim | null>,
-  isOn: () => boolean,
+  moments: Ref<Sim[]>,
+  estimate: (item: ParsedItem) => Promise<ItemValue> = estimateValue,
 ) {
-  const value = shallowRef<ItemValue>({ state: "off" });
-  const first = shallowRef<ItemValue>({ state: "off" });
-  const known = new Map<string, ItemValue>();
-  const started: number[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let turn = 0;
+  /** what was found for each moment, so undo doesn't need another search */
+  const known = shallowRef(new Map<string, ItemValue>());
+  const now = computed(() => moments.value.at(-1));
 
-  function hasBudget() {
-    const time = Date.now();
-    return SEARCHES.every(
-      ({ max, seconds }) =>
-        started.filter((at) => time - at < seconds * 1000).length < max,
-    );
+  /** seconds until the trade site takes another search */
+  const wait = shallowRef(0);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function block(seconds: number) {
+    clearInterval(timer);
+    const until = Date.now() + seconds * 1000;
+    wait.value = seconds;
+    timer = setInterval(() => {
+      wait.value = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (!wait.value) clearInterval(timer);
+    }, 1000);
   }
 
-  async function estimate(sim: Sim, isAsked: boolean) {
-    const parsed = item.value;
-    if (!parsed) return;
-    const key = keyOf(sim);
-    const id = (turn += 1);
-    const show = (found: ItemValue) => {
-      if (start.value && keyOf(start.value) === key) first.value = found;
-      if (id === turn) value.value = found;
-    };
+  // another item can have the same modifiers
+  watch(item, () => (known.value = new Map()), { flush: "sync" });
+  onScopeDispose(() => clearInterval(timer));
 
-    const before = known.get(key);
-    if (before) return show(before);
+  async function search() {
+    const parsed = item.value;
+    const sim = now.value;
+    if (!parsed || !sim || sim.pending || wait.value) return;
+    const key = keyOf(sim);
+    const old = known.value.get(key);
+    if (old?.state === "wait") return;
+
+    const show = (found: ItemValue) => {
+      if (item.value === parsed) {
+        known.value = new Map(known.value).set(key, found);
+      }
+    };
     if (sim.closed === "destroyed") {
       return show({ state: "none", text: "O item foi destruído" });
     }
-    if (!isAsked && !hasBudget()) {
-      return show({ state: "off", text: "Muitas buscas seguidas" });
-    }
     show({ state: "wait" });
-    started.push(Date.now());
-    const search = async () => await estimateValue(simToItem(parsed, sim));
+    const ask = async () => await estimate(simToItem(parsed, sim));
     try {
-      let found: ItemValue;
       try {
-        found = await search();
+        show(await ask());
       } catch (e) {
         // the list or the price next to the mouse has just used the limit
         const seconds = secondsToWait(e);
-        if (!seconds || seconds > SHORT_WAIT_S || id !== turn) throw e;
+        if (!seconds || seconds > SHORT_WAIT_S) throw e;
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        if (id !== turn) return;
-        found = await search();
+        if (item.value === parsed) show(await ask());
       }
-      known.set(key, found);
-      show(found);
     } catch (e) {
       const seconds = secondsToWait(e);
+      if (seconds) block(seconds);
       show(
         seconds
-          ? { state: "off", text: `Limite do trade, espere ${seconds} s` }
+          ? (old ?? NOT_ASKED)
           : { state: "error", text: "O trade não respondeu" },
       );
     }
   }
 
-  function settle(delay: number) {
-    clearTimeout(timer);
-    const sim = now.value;
-    if (!sim || !isOn() || sim.pending) return;
-    const before = known.get(keyOf(sim));
-    if (before) {
-      turn += 1;
-      value.value = before;
-      return;
-    }
-    // the value on screen is of the item before the last material
-    turn += 1;
-    value.value = { state: "wait" };
-    timer = setTimeout(() => {
-      estimate(sim, false);
-    }, delay);
-  }
-
-  watch(
-    // the bench can get the item a moment before it is on screen
-    [item, now, isOn],
-    ([parsed], [before]) => {
-      if (parsed !== before) {
-        known.clear();
-        first.value = { state: "off" };
-        value.value = { state: "off" };
-      }
-      // a new item was not seen yet, so there is nothing to wait for
-      settle(parsed !== before ? SETTLE_MS / 3 : SETTLE_MS);
-    },
-    { flush: "post" },
-  );
-  settle(SETTLE_MS / 3);
-
-  onUnmounted(() => {
-    clearTimeout(timer);
-    turn += 1;
-  });
-
   return {
-    value,
-    first,
-    /** the player asked for it, so it does not wait or count the searches */
-    refresh() {
-      clearTimeout(timer);
-      const sim = now.value;
-      if (!sim || sim.pending) return;
-      known.delete(keyOf(sim));
-      estimate(sim, true);
-    },
-    /** in the currency that reads best */
-    priceOf: (found: ItemValue) =>
-      found.range &&
-      usePoeninja().autoCurrency([found.range.min, found.range.max]),
+    value: computed(
+      () => (now.value && known.value.get(keyOf(now.value))) ?? NOT_ASKED,
+    ),
+    /** the last value that was found before the materials used since then */
+    before: computed(() =>
+      moments.value
+        .slice(0, -1)
+        .reverse()
+        .map((sim) => known.value.get(keyOf(sim)))
+        .find((found) => found?.state === "ok"),
+    ),
+    wait,
+    search,
   };
 }

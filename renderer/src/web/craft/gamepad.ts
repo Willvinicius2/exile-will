@@ -78,7 +78,7 @@ const STOPS =
 export function useGamepad(
   panel: Ref<HTMLElement | undefined>,
   isOn: () => boolean,
-  actions: { use: () => void; undo: () => void },
+  actions: { use: () => void; undo: () => void; worth: () => void },
 ) {
   /** the last material, the button itself can be gone after a use */
   let last: Box | null = null;
@@ -191,6 +191,8 @@ export function useGamepad(
         return actions.undo();
       case "Y":
         return switchGrade();
+      case "R3":
+        return actions.worth();
       case "LB":
         return switchTab(-1);
       case "RB":

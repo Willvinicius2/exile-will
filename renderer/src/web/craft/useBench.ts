@@ -74,9 +74,8 @@ export function useBench(
   bench: ComputedRef<Bench | null>;
   problem: ComputedRef<string | null>;
   isLoading: Ref<boolean>;
-  /** the item as it is now and as it came, for what the screen can't show */
-  sim: ComputedRef<Sim | null>;
-  startSim: ComputedRef<Sim | null>;
+  /** the item after each material, the last one is now */
+  sims: ComputedRef<Sim[]>;
 } {
   const { findPriceByQuery, xchgRate } = usePoeninja();
 
@@ -498,7 +497,6 @@ export function useBench(
     };
   });
 
-  const sim = computed(() => moments.value.at(-1)?.sim ?? null);
-  const startSim = computed(() => start.value?.sim ?? null);
-  return { bench, problem, isLoading, sim, startSim };
+  const sims = computed(() => moments.value.map(({ sim }) => sim));
+  return { bench, problem, isLoading, sims };
 }

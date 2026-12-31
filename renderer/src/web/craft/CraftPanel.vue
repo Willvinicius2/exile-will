@@ -65,9 +65,11 @@
           >
             <bench-worth
               :value="worth.value.value"
-              :first="worth.first.value"
-              :is-changed="bench.state.history.length > 0"
-              @refresh="worth.refresh()"
+              :before="worth.before.value"
+              :wait="worth.wait.value"
+              :disabled="Boolean(bench.state.question)"
+              :gamepad="gamepad"
+              @search="worth.search()"
             />
           </bench-item-card>
         </bench-stash>
@@ -87,6 +89,7 @@
           <span><b>Analógico</b> andar pelos itens</span>
           <span><b>A</b> usar</span>
           <span><b>X</b> desfazer</span>
+          <span><b>R3</b> valor do item</span>
           <span v-if="hasGrades"><b>Y</b> trocar o nível</span>
           <span><b>LB</b> <b>RB</b> trocar de aba</span>
           <span><b>B</b> fechar</span>
@@ -122,16 +125,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
-const { bench, problem, isLoading, sim, startSim } = useBench(
+const { bench, problem, isLoading, sims } = useBench(
   toRef(props, "item"),
   props.config,
 );
-const worth = useItemValue(
-  toRef(props, "item"),
-  sim,
-  startSim,
-  () => props.config.wmWants === "show",
-);
+const worth = useItemValue(toRef(props, "item"), sims);
 const shownProblem = computed(() =>
   props.item ? problem.value : (props.errorText ?? "Item não reconhecido"),
 );
@@ -182,6 +180,7 @@ const hasGrades = shallowRef(false);
 const { focusFirst } = useGamepad(panelEl, () => props.gamepad === true, {
   use: () => selected.value && use(selected.value),
   undo: () => bench.value?.undo(),
+  worth: () => worth.search(),
 });
 watch(
   () => [isReady.value && props.item, bench.value?.state.question],

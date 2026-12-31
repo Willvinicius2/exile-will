@@ -198,7 +198,8 @@ export type GamepadButton =
   | "X"
   | "Y"
   | "LB"
-  | "RB";
+  | "RB"
+  | "R3";
 
 type IpcGamepad = Event<
   "MAIN->OVERLAY::gamepad",

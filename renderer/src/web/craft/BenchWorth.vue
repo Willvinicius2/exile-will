@@ -3,22 +3,39 @@
     <div class="flex items-center gap-2">
       <span :class="$style.label">Valor estimado</span>
       <span class="flex-1" />
-      <span v-if="price" :class="$style.price">
-        ~{{ rangeText(price) }}
-        <currency-icon :currency="price.currency" class="h-7 w-7" />
-      </span>
+      <template v-if="price">
+        <span :class="$style.price">
+          ~{{ rangeText(price) }}
+          <currency-icon :currency="price.currency" class="h-7 w-7" />
+        </span>
+        <button
+          :class="$style.again"
+          :disabled="!canSearch"
+          :title="wait ? waitText : 'Pesquisar de novo no trade'"
+          aria-label="Pesquisar o valor de novo"
+          @click="emit('search')"
+        >
+          <i class="fas fa-sync-alt" />
+        </button>
+      </template>
       <span v-else-if="value.state === 'wait'" :class="ui.muted">
         <i class="fas fa-circle-notch fa-spin" /> procurando…
       </span>
-      <span v-else :class="ui.muted">{{ value.text ?? "sem busca" }}</span>
       <button
-        :class="$style.again"
-        :disabled="value.state === 'wait'"
-        title="Buscar de novo no trade"
-        aria-label="Buscar o valor de novo"
-        @click="emit('refresh')"
+        v-else
+        :class="$style.search"
+        :disabled="!canSearch"
+        title="Procura no trade os parecidos com o item como ele está agora"
+        @click="emit('search')"
       >
-        <i class="fas fa-sync-alt" />
+        <template v-if="wait">
+          <i class="fas fa-hourglass-half" /> {{ waitText }}
+        </template>
+        <template v-else>
+          <i class="fas fa-search" />
+          {{ value.state === "off" ? "Pesquisar" : "Tentar de novo" }}
+          <template v-if="gamepad"> (R3)</template>
+        </template>
       </button>
     </div>
     <div v-if="detail" :class="$style.detail">
@@ -46,18 +63,27 @@ import ui from "./bench.module.css";
 
 const props = defineProps<{
   value: ItemValue;
-  /** the item before any material, to see what the craft did */
-  first: ItemValue;
-  /** false while the item is still as it is in the game */
-  isChanged: boolean;
+  /** what was found before the last materials, to see what the craft did */
+  before?: ItemValue;
+  /** seconds until the trade site takes another search */
+  wait: number;
+  disabled?: boolean;
+  gamepad?: boolean;
 }>();
-const emit = defineEmits<{ (e: "refresh"): void }>();
+const emit = defineEmits<{ (e: "search"): void }>();
 
 const { autoCurrency } = usePoeninja();
 const SHORT = { div: "div", exalted: "ex", chaos: "chaos" };
 
-const priceOf = ({ range }: ItemValue) =>
-  range && autoCurrency([range.min, range.max]);
+const canSearch = computed(() => !props.disabled && !props.wait);
+const waitText = computed(() =>
+  props.wait > 90
+    ? `Espere ${Math.ceil(props.wait / 60)} min`
+    : `Espere ${props.wait} s`,
+);
+
+const priceOf = (value?: ItemValue) =>
+  value?.range && autoCurrency([value.range.min, value.range.max]);
 const price = computed(() =>
   props.value.state === "ok" ? priceOf(props.value) : undefined,
 );
@@ -68,27 +94,29 @@ function rangeText({ min, max }: CurrencyValue) {
   return from === to ? from : `${from} – ${to}`;
 }
 
-/** Above zero when the item is worth more than before the first material. */
+/** Above zero when the item is worth more than in the search before. */
 const trend = computed(() => {
-  const { value, first, isChanged } = props;
-  if (!isChanged || value.state !== "ok" || first.state !== "ok") return 0;
-  const change = value.range!.min / first.range!.min;
+  const { value, before } = props;
+  if (!value.range || !before?.range) return 0;
+  const change = value.range.min / before.range.min;
   return change > 1.05 ? 1 : change < 0.95 ? -1 : 0;
 });
 
 const detail = computed(() => {
-  const { value, first, isChanged } = props;
-  const before = priceOf(first);
+  const { value, wait } = props;
+  const before = priceOf(props.before);
   const parts: string[] = [];
   if (value.state === "ok") {
     parts.push(
       `${value.count} parecidos à venda${value.isLoose ? ", com metade dos modificadores" : ""}`,
     );
+  } else if (wait) {
+    parts.push("Limite de buscas do trade");
+  } else if (value.text) {
+    parts.push(value.text);
   }
-  if (isChanged && first.state === "ok" && before) {
-    parts.push(
-      `no começo valia ~${rangeText(before)} ${SHORT[before.currency]}`,
-    );
+  if (before) {
+    parts.push(`antes valia ~${rangeText(before)} ${SHORT[before.currency]}`);
   }
   return parts.join(" · ");
 });
@@ -136,6 +164,22 @@ const detail = computed(() => {
 
   &:disabled {
     opacity: 0.4;
+  }
+}
+
+.search {
+  @apply whitespace-nowrap rounded-full px-4 py-1 text-white;
+  font-weight: 600;
+  background: linear-gradient(135deg, #9333ea, #a21caf);
+
+  &:hover:not(:disabled) {
+    background: linear-gradient(135deg, #a855f7, #c026d3);
+  }
+
+  &:disabled {
+    background: rgba(168, 85, 247, 0.14);
+    color: #a893d1;
+    cursor: default;
   }
 }
 </style>

@@ -22,6 +22,7 @@ const BUTTONS: Array<[mask: number, button: GamepadButton]> = [
   [0x2000, "B"],
   [0x4000, "X"],
   [0x8000, "Y"],
+  [0x0080, "R3"],
 ];
 const REPEATS: GamepadButton[] = [
   "up",
