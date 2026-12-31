@@ -138,4 +138,10 @@ export interface Bench {
   reset: () => void;
   isStarred: (key: string) => boolean;
   toggleWanted: (key: string) => void;
+  /** the player changed the stars of this kind of item */
+  isCustom: boolean;
+  resetWanted: () => void;
+  /** count only T1 to T3 as wanted */
+  onlyGoodTiers: boolean;
+  setOnlyGoodTiers: (value: boolean) => void;
 }
