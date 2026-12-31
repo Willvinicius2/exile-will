@@ -223,6 +223,8 @@ function keyOf(sim: Sim) {
 
 /** Time to use more than one material before the trade site is asked. */
 const SETTLE_MS = 1500;
+/** A wait this short is done here, a longer one is left to the player. */
+const SHORT_WAIT_S = 10;
 /** The limit of the trade site is also what the price check has to use. */
 const SEARCHES = [
   { max: 5, seconds: 60 },
@@ -274,8 +276,19 @@ export function useItemValue(
     }
     show({ state: "wait" });
     started.push(Date.now());
+    const search = async () => await estimateValue(simToItem(parsed, sim));
     try {
-      const found = await estimateValue(simToItem(parsed, sim));
+      let found: ItemValue;
+      try {
+        found = await search();
+      } catch (e) {
+        // the list or the price next to the mouse has just used the limit
+        const seconds = secondsToWait(e);
+        if (!seconds || seconds > SHORT_WAIT_S || id !== turn) throw e;
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        if (id !== turn) return;
+        found = await search();
+      }
       known.set(key, found);
       show(found);
     } catch (e) {
@@ -307,7 +320,8 @@ export function useItemValue(
   }
 
   watch(
-    [item, now],
+    // the bench can get the item a moment before it is on screen
+    [item, now, isOn],
     ([parsed], [before]) => {
       if (parsed !== before) {
         known.clear();

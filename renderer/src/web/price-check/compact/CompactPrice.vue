@@ -261,17 +261,19 @@ async function check(item: ParsedItem, id: number) {
     if (known && !(props.showList && known.price)) return;
 
     if (isExchange.value) {
-      await listExchange(item, isCurrent, show, {});
-    } else {
-      const { filters, stats } = itemPreset(item);
-      choices.value = modChoices(stats, shouldCompareMods(item));
-      needed.value = firstMatching(
-        enabledMods().length,
-        props.showList ? "list" : "price",
-      );
-      variants = unidentifiedSteps(item, filters);
-      await searchTrade(item, known, isCurrent, show);
+      if (await listExchange(item, isCurrent, show, {})) return;
+      if (!isCurrent()) return;
+      // no exchange and no average: the item search is what is left
+      isExchange.value = false;
     }
+    const { filters, stats } = itemPreset(item);
+    choices.value = modChoices(stats, shouldCompareMods(item));
+    needed.value = firstMatching(
+      enabledMods().length,
+      props.showList ? "list" : "price",
+    );
+    variants = unidentifiedSteps(item, filters);
+    await searchTrade(item, known, isCurrent, show);
   } catch (e) {
     show(withKnown(known, errorView((e as Error).message)));
   } finally {
@@ -441,17 +443,22 @@ function averageView(item: ParsedItem): View {
   };
 }
 
-/** Stackable items are sold on the exchange, not in the item search. */
+/**
+ * Stackable items are sold on the exchange, not in the item search.
+ * @returns false when there is nothing of the exchange to show for this item
+ */
 async function listExchange(
   item: ParsedItem,
   isCurrent: () => boolean,
   show: (value: View) => void,
   opts: { quiet?: boolean },
-) {
-  if (exchangeNeedsLogin) {
+): Promise<boolean> {
+  const showAverage = () => {
+    if (!knownPrice(item)?.price) return false;
     show(averageView(item));
-    return;
-  }
+    return true;
+  };
+  if (exchangeNeedsLogin) return showAverage();
   const { filters } = itemPreset(item);
   filters.trade.listingType = "online";
   if (filters.stackSize) filters.stackSize.disabled = true;
@@ -474,10 +481,9 @@ async function listExchange(
   } catch (e) {
     if (!/unauthori[sz]ed|forbidden/i.test((e as Error).message)) throw e;
     exchangeNeedsLogin = true;
-    show(averageView(item));
-    return;
+    return showAverage();
   }
-  if (!found || !isCurrent()) return;
+  if (!found || !isCurrent()) return true;
   const rows = found
     .flatMap((group) =>
       (group?.listed ?? []).map((offer) => {
@@ -505,6 +511,7 @@ async function listExchange(
     rows: markNew(rows, opts.quiet),
     updatedAt: Date.now(),
   });
+  return true;
 }
 
 async function searchTrade(
