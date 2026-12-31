@@ -8,7 +8,7 @@
         <currency-icon :currency="price.currency" class="h-7 w-7" />
       </span>
       <span v-else-if="value.state === 'wait'" :class="ui.muted">
-        <i class="fas fa-circle-notch fa-spin" /> procurando parecidos…
+        <i class="fas fa-circle-notch fa-spin" /> procurando…
       </span>
       <span v-else :class="ui.muted">{{ value.text ?? "sem busca" }}</span>
       <button
@@ -102,6 +102,7 @@ const detail = computed(() => {
 }
 
 .label {
+  @apply whitespace-nowrap;
   font-weight: 600;
   color: #e9d5ff;
 }

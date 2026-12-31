@@ -7,16 +7,18 @@
       @click="emit('use')"
     >
       <img v-if="icon" :src="icon" :class="$style.icon" draggable="false" />
-      <span
-        class="block"
-        :class="[$style.name, $style[`name${item.rarity}`]]"
-        >{{ name }}</span
-      >
-      <span class="block" :class="ui.muted">
-        {{ RARITY[item.rarity] }} · nível {{ item.itemLevel }}
-        <template v-for="note in item.notes" :key="note">
-          · {{ note }}</template
+      <span class="min-w-0" :class="icon ? 'text-left' : 'text-center'">
+        <span
+          class="block"
+          :class="[$style.name, $style[`name${item.rarity}`]]"
+          >{{ name }}</span
         >
+        <span class="block" :class="ui.muted">
+          {{ RARITY[item.rarity] }} · nível {{ item.itemLevel }}
+          <template v-for="note in item.notes" :key="note">
+            · {{ note }}</template
+          >
+        </span>
       </span>
     </button>
 
@@ -63,7 +65,7 @@
 
     <template v-else>
       <div v-if="question" :class="$style.ask">{{ question.title }}</div>
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div ref="list" class="min-h-0 flex-1 overflow-y-auto">
         <div
           v-for="text in item.implicits"
           :key="text"
@@ -81,6 +83,7 @@
             v-for="mod in side.mods"
             :key="mod.id"
             :data-gamepad-answer="canPick(mod.id) || undefined"
+            :data-new="mod.isNew || undefined"
             :class="[
               $style.mod,
               side.gen === 'prefix' ? $style.modPrefix : $style.modSuffix,
@@ -154,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { BenchItem, BenchMod, BenchPreview, BenchQuestion } from "./bench";
 import { iconOf, nameOf, percent } from "./show";
 import ui from "./bench.module.css";
@@ -194,6 +197,22 @@ const sides = computed(() =>
     .filter(({ max }) => max > 0),
 );
 
+/** A full item does not fit the card: the modifier that just came must show. */
+const list = ref<HTMLElement | null>(null);
+watch(
+  () =>
+    props.item.mods
+      .filter((mod) => mod.isNew)
+      .map((mod) => mod.id)
+      .join(),
+  async (ids) => {
+    if (!ids) return;
+    await nextTick();
+    const arrived = list.value?.querySelector("[data-new]");
+    arrived?.scrollIntoView?.({ block: "nearest" });
+  },
+);
+
 function canPick(id: string) {
   return props.question?.kind === "pick" && props.question.ids.includes(id);
 }
@@ -221,7 +240,7 @@ function riskOf(id: string) {
 }
 
 .head {
-  @apply shrink-0 rounded-lg pb-2 text-center;
+  @apply flex shrink-0 items-center justify-center gap-3 rounded-lg pb-2;
 
   &:hover:not(:disabled) {
     background: rgba(168, 85, 247, 0.2);
@@ -233,9 +252,9 @@ function riskOf(id: string) {
 }
 
 .icon {
-  @apply mx-auto object-contain;
-  height: 5rem;
-  max-width: 100%;
+  @apply shrink-0 object-contain;
+  height: 4.5rem;
+  width: 4.5rem;
 }
 
 .name {
