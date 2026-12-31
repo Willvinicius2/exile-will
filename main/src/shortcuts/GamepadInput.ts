@@ -1,13 +1,13 @@
 import type { GamepadButton } from "../../../ipc/types";
 import type { GamepadState } from "./XInput";
 
-/** Out of 255. A light press already counts, half of the way was too much. */
+/** Out of 255. */
 const TRIGGER_PRESSED = 50;
 const STICK_MOVED = 12000;
 const REPEAT_DELAY_MS = 350;
 const REPEAT_MS = 90;
-/** One trigger waits longer, the other one may still be on its way. */
-const HOLD_MS = { price: 450, list: 450, craft: 250 };
+/** The second stick has this long to join before the first one counts. */
+const HOLD_MS = { price: 500, list: 500, craft: 300 };
 
 const BUTTONS: Array<[mask: number, button: GamepadButton]> = [
   [0x0001, "up"],
@@ -33,12 +33,12 @@ const REPEATS: GamepadButton[] = [
 export type GamepadAction = "price" | "list" | "craft";
 
 /**
- * LT shows the price, RT opens the market list and both open the bench.
+ * R3 shows the price, L3 opens the market list and both open the bench.
  *
- * The triggers are skills in the game. Someone who picks an item holds nothing
- * else, so anything more means that it's being played.
+ * The same buttons are used in the game. Someone who picks an item holds
+ * nothing else, so anything more means that it's being played.
  */
-export class TriggerHold {
+export class ItemHold {
   private since: number | null = null;
   private action: GamepadAction | null = null;
   private isSpent = false;
@@ -54,7 +54,7 @@ export class TriggerHold {
     }
     if (this.isSpent) return null;
     // letting go of one of the two isn't a new hold of the other
-    if (state.buttons || (this.action === "craft" && action !== "craft")) {
+    if (action === "other" || (this.action === "craft" && action !== "craft")) {
       this.isSpent = true;
       return null;
     }
@@ -62,7 +62,7 @@ export class TriggerHold {
       this.action = action;
       this.since = null;
     }
-    if (isStickMoved(state)) {
+    if (isMoving(state, action)) {
       this.since = null;
       return null;
     }
@@ -72,24 +72,55 @@ export class TriggerHold {
     return action;
   }
 
-  /** Requires the triggers to be released before the next hold. */
+  /** Requires the buttons to be released before the next hold. */
   reset() {
     this.since = null;
     this.isSpent = true;
   }
 }
 
-function heldAction(state: GamepadState): GamepadAction | null {
-  const isLeft = state.leftTrigger >= TRIGGER_PRESSED;
-  const isRight = state.rightTrigger >= TRIGGER_PRESSED;
-  if (isLeft && isRight) return "craft";
-  if (isLeft) return "price";
-  return isRight ? "list" : null;
+const L3 = 0x0040;
+const R3 = 0x0080;
+
+function heldAction(state: GamepadState): GamepadAction | "other" | null {
+  if (isTriggerPressed(state)) return "other";
+  switch (state.buttons) {
+    case 0:
+      return null;
+    case L3:
+      return "list";
+    case R3:
+      return "price";
+    case L3 | R3:
+      return "craft";
+  }
+  return "other";
+}
+
+function isTriggerPressed(state: GamepadState) {
+  return (
+    state.leftTrigger >= TRIGGER_PRESSED ||
+    state.rightTrigger >= TRIGGER_PRESSED
+  );
+}
+
+/** Pressing a stick also moves it, so only the other one counts. */
+function isMoving(state: GamepadState, action: GamepadAction) {
+  switch (action) {
+    case "craft":
+      return false;
+    case "list":
+      return isStickMoved({ ...state, leftX: 0, leftY: 0 });
+    case "price":
+      return isStickMoved({ ...state, rightX: 0, rightY: 0 });
+  }
 }
 
 /** Nothing on the controller is touched. */
 export function isIdle(state: GamepadState) {
-  return state.buttons === 0 && !heldAction(state) && !isStickMoved(state);
+  return (
+    state.buttons === 0 && heldAction(state) === null && !isStickMoved(state)
+  );
 }
 
 function isStickMoved(state: GamepadState) {

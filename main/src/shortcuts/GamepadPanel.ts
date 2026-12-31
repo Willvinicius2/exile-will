@@ -10,27 +10,33 @@ import {
   isIdle,
   PressDetector,
   pressedButtons,
-  TriggerHold,
+  ItemHold,
 } from "./GamepadInput";
 import { GamepadState, XInput } from "./XInput";
 
 const POLL_MS = 16;
+/** How long the buttons can stay down before the second try is given up. */
+const RELEASE_MS = 1500;
 
 /**
- * Hold RT over an item to open the market list, or both triggers for the bench.
- * B closes them. LT shows only the price, until the controller is used again.
+ * Hold L3 over an item to open the market list, or L3 with R3 for the bench.
+ * B closes them. R3 shows only the price, until the controller is used again.
  *
  * While one of them is open the overlay has the focus, so the same buttons
  * shouldn't reach the game.
  */
 export class GamepadPanel {
-  private hold = new TriggerHold();
+  private hold = new ItemHold();
+  private state: GamepadState | null = null;
   private panel: "list" | "craft" = "list";
   private presses = new PressDetector();
   private isOpen = false;
   private isClosing = false;
   /** `released` once the buttons that asked for the price are up */
   private price: "hidden" | "shown" | "released" = "hidden";
+  private isCopying = false;
+  /** called once nothing on the controller is touched */
+  private onIdle: (() => void) | null = null;
   private log = createLog();
 
   constructor(
@@ -48,7 +54,10 @@ export class GamepadPanel {
     setInterval(() => {
       if (!this.poeWindow.isActive && !this.isOpen) return;
       const state = gamepad.read();
-      if (state) this.update(state);
+      if (state) {
+        this.state = state;
+        this.update(state);
+      }
     }, POLL_MS);
   }
 
@@ -63,9 +72,11 @@ export class GamepadPanel {
     if (!this.isOpen) {
       if (!this.poeWindow.isActive) return;
       this.hidePriceWhenUsed(state);
+      if (isIdle(state)) this.onIdle?.();
       const action = this.hold.update(state, Date.now());
+      if (!action || this.isCopying) return;
       if (action === "price") this.showPrice();
-      else if (action) this.open(action, state);
+      else this.open(action);
       return;
     }
 
@@ -105,19 +116,50 @@ export class GamepadPanel {
     }
   }
 
-  private async showPrice() {
-    const isCopied = await this.checkItem("price");
-    this.log(`LT held, item copied: ${isCopied}`);
-    if (isCopied) this.price = "shown";
+  /**
+   * The game doesn't always answer while a button is down, so without an item
+   * it's asked again after the release.
+   */
+  private async copy(action: GamepadAction) {
+    this.isCopying = true;
+    try {
+      if (await this.checkItem(action)) {
+        this.log(`${action} held, item copied`);
+        return true;
+      }
+      const isReleased = await this.release();
+      const isCopied = isReleased && (await this.checkItem(action));
+      this.log(
+        `${action} held, no item, ` +
+          (isReleased ? `copied after release: ${isCopied}` : "still held"),
+      );
+      return isCopied;
+    } finally {
+      this.isCopying = false;
+    }
   }
 
-  private async open(panel: "list" | "craft", state: GamepadState) {
-    const isCopied = await this.checkItem(panel);
-    this.log(`${panel} held, item copied: ${isCopied}`);
-    if (!isCopied) return;
+  private async release() {
+    return await new Promise<boolean>((resolve) => {
+      const finish = (isReleased: boolean) => {
+        clearTimeout(timeout);
+        this.onIdle = null;
+        resolve(isReleased);
+      };
+      const timeout = setTimeout(() => finish(false), RELEASE_MS);
+      this.onIdle = () => finish(true);
+    });
+  }
+
+  private async showPrice() {
+    if (await this.copy("price")) this.price = "shown";
+  }
+
+  private async open(panel: "list" | "craft") {
+    if (!(await this.copy(panel))) return;
     this.price = "hidden";
     this.panel = panel;
-    this.presses.reset(state);
+    if (this.state) this.presses.reset(this.state);
     this.overlay.assertOverlayActive();
     this.isOpen = true;
   }

@@ -191,7 +191,7 @@ export class Shortcuts {
     const { target } = entry.action;
 
     const itemText = this.clipboard.readItemText();
-    pressKeysToCopyItemText(undefined, this.gameConfig.showModsKey);
+    pressKeysSlowly();
     let clipboard: string;
     try {
       clipboard = await itemText;
@@ -363,6 +363,24 @@ function pressKeysToCopyItemText(
       uIOhook.keyToggle(UiohookKey[key as UiohookKeyT], "up");
     }
   }, 10);
+}
+
+/**
+ * Without a keyboard nobody is holding Ctrl already, and the game misses a key
+ * that is down for less than a frame.
+ */
+async function pressKeysSlowly() {
+  const FRAMES_MS = 40;
+  const wait = async () =>
+    await new Promise((resolve) => setTimeout(resolve, FRAMES_MS));
+
+  uIOhook.keyToggle(UiohookKey.Ctrl, "down");
+  await wait();
+  uIOhook.keyToggle(UiohookKey.C, "down");
+  await wait();
+  uIOhook.keyToggle(UiohookKey.C, "up");
+  await wait();
+  uIOhook.keyToggle(UiohookKey.Ctrl, "up");
 }
 
 function isStashArea(mouse: UiohookWheelEvent, poeWindow: GameWindow): boolean {
