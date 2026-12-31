@@ -48,7 +48,7 @@ O aviso aparece porque o instalador ainda não tem uma assinatura digital, que �
 | **Ctrl + G** | Um clique no **L3 e no R3** juntos | A bancada de craft do item             |
 | **Esc**      | **B**                              | Fecha a lista ou a bancada             |
 
-Na lista você escolhe quais modificadores comparar, muda ou tira o mínimo de cada um, abre o item do anúncio e continua a busca no site oficial. Os anúncios vêm direto do trade oficial e a lista se atualiza enquanto está aberta. Para moedas, o site oficial só lista as trocas para quem entra na conta, então aparece a média do mercado.
+Na lista você escolhe quais modificadores comparar, muda ou tira o mínimo de cada um, ou de todos de uma vez em **Qualquer valor**, abre o item do anúncio e continua a busca no site oficial. Os anúncios vêm direto do trade oficial e a lista se atualiza enquanto está aberta. Para moedas, o site oficial só lista as trocas para quem entra na conta, então aparece a média do mercado.
 
 **Item sem identificar:** ele compara com outros iguais que também estão sem identificar. Se for único, mostra quais podem ser e quanto vale cada um.
 
@@ -82,6 +82,8 @@ No jogo, aperte **Shift + Espaço** e clique na engrenagem.
 Quando sai versão nova, ele baixa sozinho e mostra um botão verde **Atualizar** no alto da lista. Um clique instala e abre de novo. Se preferir, ela entra quando você fechar o programa.
 
 Para procurar na hora, clique com o botão direito no ícone do Exile Play, perto do relógio do Windows, e escolha **Procurar atualização**. Ele diz se você já tem a mais nova. Quando a versão nova termina de baixar, o mesmo lugar do menu vira **Atualizar para a (versão) agora**. Dentro do jogo, o mesmo fica em **Shift + Espaço**, engrenagem, **Sobre e atualização**.
+
+<img src="docs/atualizar.png" width="600" alt="Botão direito no ícone perto do relógio, depois Procurar atualização">
 
 **Como desinstalo?**
 Em Configurações do Windows > Aplicativos > Exile Play.

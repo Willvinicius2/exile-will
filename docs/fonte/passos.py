@@ -1,5 +1,6 @@
 """Makes the pictures of the README. Needs Chrome."""
 
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[2]
 FONT = ROOT / "renderer/src/assets/font/Exo2-SemiBold.ttf"
 ICON = f'<img src="{(ROOT / "main/build/icons/256x256.png").as_uri()}" style="width:100%;height:100%">'
+VERSION = json.loads((ROOT / "main/package.json").read_text(encoding="utf-8"))["version"]
 
 STYLE = f"""<meta charset="utf-8"><style>
 @font-face {{ font-family: Exo2; src: url({FONT.as_uri()}); }}
@@ -22,6 +24,9 @@ h1 b {{ width: 62px; height: 62px; border-radius: 50%; background: #9333ea; text
 .blue {{ background: #0a5fb4; height: 380px; width: 530px; padding: 30px; position: relative; color: #fff; font-size: 22px; }}
 .blue h2 {{ font-size: 32px; font-weight: 400; margin-bottom: 22px; }}
 .tip {{ color: #facc15; font-weight: 700; font-size: 30px; }}
+.menu {{ background: #2b2733; border: 1px solid #4b4458; border-radius: 10px; padding: 8px; width: 430px; font-size: 24px; }}
+.menu div {{ padding: 5px 16px; border-radius: 8px; }}
+.menu hr {{ border: 0; border-top: 1px solid #4b4458; margin: 6px 0; }}
 </style>"""
 
 
@@ -48,6 +53,15 @@ PICTURES = {
       <div class="tip" style="text-align:right;margin-top:60px">O Exile Play está aberto. Se não vir o<br>ícone, clique na setinha ^</div>
       <div style="margin-top:36px;background:#26222f;height:104px;border-radius:12px;display:flex;align-items:center;justify-content:flex-end;gap:40px;padding:0 30px">
       <span style="font-size:36px">^</span><div class="mark" style="padding:12px"><div style="width:60px;height:60px">{ICON}</div></div><div style="text-align:right">21:30<br>30/12/2026</div></div>""")),
+    "atualizar": (1200, 560, step("↑", "Para atualizar na hora", f"""<div style="display:flex;justify-content:space-between;gap:30px">
+      <div style="width:560px"><div class="tip">1. Clique com o botão direito no rosto roxo, perto do relógio</div>
+      <div class="tip" style="margin-top:34px">2. Escolha "Procurar atualização"</div>
+      <div style="color:#d8b4fe;margin-top:34px">Ele avisa se você já tem a versão mais nova. Se saiu outra, ele baixa e esse mesmo botão passa a instalar a nova.</div></div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:12px">
+      <div class="menu"><div style="color:#9a92a8">Exile Play {VERSION}</div><div class="mark" style="outline-width:5px">Procurar atualização</div><hr>
+      <div>Configurações e liga</div><div>Abrir no navegador</div><hr><div>Abrir pasta de configurações</div><div>Sair</div></div>
+      <div style="background:#26222f;height:84px;width:430px;border-radius:12px;display:flex;align-items:center;justify-content:flex-end;gap:26px;padding:0 24px">
+      <span style="font-size:32px">^</span><div class="mark" style="padding:8px;outline-width:5px"><div style="width:48px;height:48px">{ICON}</div></div><div style="text-align:right;font-size:20px">21:30<br>31/12/2026</div></div></div></div>""")),
 }
 
 
