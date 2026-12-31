@@ -27,6 +27,8 @@ export interface CraftMod {
 export interface Pool {
   domain: string;
   tags: string[];
+  /** class of the item in the game files, like "Body Armour" */
+  class?: string;
 }
 
 /** How often each modifier is picked. Without it, all are equally likely. */
@@ -51,16 +53,14 @@ export interface CraftItem {
   mods: CurrentMod[];
   /** jewels have less room */
   maxPerSide: number;
+  /** "+1 Suffix Modifier allowed" of a rune, also counts on Magic items */
+  extra?: Partial<Record<Generation, number>>;
 }
 
 export interface Step {
   /** lowest modifier level that the crafting item adds */
   minLevel?: number;
   only?: Generation;
-  /** as many as possible go to this side, the others to the other one */
-  fills?: Generation;
-  /** only modifiers of a type that the item already has */
-  sameType?: boolean;
   /** modifiers with this tag are more likely */
   boost?: { tag: string; factor: number };
   /** modifiers that are added, one after the other */
@@ -91,30 +91,16 @@ export function slotsPerSide(
 const MORE_ROOM = "MaxPrefixMaxSuffix";
 
 export function slotsOf(
-  item: Pick<CraftItem, "maxPerSide">,
+  item: Pick<CraftItem, "maxPerSide" | "extra">,
   rarity: Rarity,
   mods: Array<Pick<CurrentMod, "gen" | "groups">>,
   gen: Generation,
 ): number {
+  if (rarity === "Normal") return 0;
   const more = mods.filter(
     (mod) => mod.gen !== gen && mod.groups.includes(MORE_ROOM),
   ).length;
-  return slotsPerSide(item, rarity) + (rarity === "Rare" ? more : 0);
-}
-
-/** Tags that the game shows on the modifier, the others are for the engine. */
-const TYPES = new Set(
-  (
-    "attribute life mana defences damage elemental fire cold lightning chaos " +
-    "physical resistance attack caster speed critical minion ailment aura " +
-    "curse gem charm"
-  ).split(" "),
-);
-
-export function typesOf(mods: Array<Pick<CurrentMod, "tags">>): Set<string> {
-  return new Set(
-    mods.flatMap((mod) => (mod.tags ?? []).filter((tag) => TYPES.has(tag))),
-  );
+  return slotsPerSide(item, rarity) + more + (item.extra?.[gen] ?? 0);
 }
 
 /** Without weights, or in the game files, 0 means that it never happens. */
@@ -130,9 +116,9 @@ export function canSpawn(
 /** Every modifier that fits on the item right now. */
 export function eligibleMods(
   all: CraftMod[],
-  item: Pick<CraftItem, "pool" | "itemLevel" | "maxPerSide">,
+  item: Pick<CraftItem, "pool" | "itemLevel" | "maxPerSide" | "extra">,
   current: CurrentMod[],
-  step: Pick<Step, "minLevel" | "only" | "sameType" | "to">,
+  step: Pick<Step, "minLevel" | "only" | "to">,
 ): CraftMod[] {
   const isOpen = (gen: Generation) =>
     (!step.only || step.only === gen) &&
@@ -145,15 +131,12 @@ export function eligibleMods(
     ...item.pool.tags,
   ]);
 
-  const types = step.sameType ? typesOf(current) : null;
-
   const possible = all.filter(
     (mod) =>
       open[mod.gen] &&
       mod.level <= item.itemLevel &&
       !mod.groups.some((group) => taken.has(group)) &&
-      canSpawn(mod, item.pool.domain, tags) &&
-      (!types || mod.tags.some((tag) => types.has(tag))),
+      canSpawn(mod, item.pool.domain, tags),
   );
   const { minLevel } = step;
   if (!minLevel) return possible;
@@ -185,13 +168,6 @@ export function removable(
     return loose.filter((mod) => mod.level === lowest);
   }
   return loose.filter((mod) => mod.gen === removes);
-}
-
-/** The side of each modifier that a step adds, when it is not random. */
-function sideOf(step: Step, item: CraftItem, n: number) {
-  if (!step.fills) return step.only;
-  if (n < item.maxPerSide) return step.fills;
-  return step.fills === "prefix" ? "suffix" : "prefix";
 }
 
 /** Chance of each modifier that can be the next one on the item. */
@@ -300,8 +276,7 @@ export function tryStep(
           .join("|");
         let options = n < 2 ? cache.get(key) : undefined;
         if (!options) {
-          const only = sideOf(step, item, n);
-          options = addOne(all, item, mods, { ...step, only }, weightOf);
+          options = addOne(all, item, mods, step, weightOf);
           if (n < 2) cache.set(key, options);
         }
         let left = random();
@@ -338,11 +313,7 @@ export function rollStep(
   const removed = item.mods.filter((mod) => !mods.includes(mod));
   const added: CraftMod[] = [];
   for (let n = 0; n < step.adds; n += 1) {
-    const only = sideOf(step, item, n);
-    const next = pickByChance(
-      addOne(all, item, mods, { ...step, only }, weightOf),
-      random,
-    );
+    const next = pickByChance(addOne(all, item, mods, step, weightOf), random);
     if (!next) break;
     added.push(next);
     mods = [...mods, asCurrent(next)];

@@ -11,7 +11,10 @@
         @click="emit('pick', suggestion)"
       >
         <span class="flex shrink-0 flex-col items-center">
-          <img :src="iconOf(suggestion.ref)" class="h-10 w-10 object-contain" />
+          <material-icon
+            :name="suggestion.ref"
+            class="h-10 w-10 object-contain"
+          />
           <span class="flex">
             <img
               v-for="omen in suggestion.omens"
@@ -63,6 +66,7 @@
 <script setup lang="ts">
 import type { BenchSuggestion } from "./bench";
 import { iconOf, nameOf, percent } from "./show";
+import MaterialIcon from "./MaterialIcon.vue";
 import PriceTag from "./PriceTag.vue";
 import ui from "./bench.module.css";
 

@@ -14,13 +14,13 @@ import {
   removable,
   rollStep,
   slotsOf,
-  slotsPerSide,
   Step,
   tryStep,
   WeightOf,
 } from "./engine";
 import type { CraftEnchant, EssenceMod } from "./data";
 import {
+  Augment,
   isJewel,
   isMartialOrArmour,
   isWandOrStaff,
@@ -38,7 +38,13 @@ import {
  * - Well of Souls: two of the three options are exclusive to desecration and
  *   equally likely, the other one is a normal modifier;
  * - Omen of Catalysing Exaltation: each 1% of quality is 20% more chance;
- * - a Forgemark or Bloodmark puts the new modifier on the side of the old one.
+ * - a Forgemark or Bloodmark puts the new modifier on the side of the old one;
+ * - Orb of Chance: a Unique comes once in a hundred.
+ *
+ * The game itself says that an item can only have one Crafted modifier, that a
+ * rune can be replaced but not removed, and that a Socket-bound one can't be
+ * replaced. The trade site is where one sees that what an essence or an alloy
+ * puts on the item counts as Crafted, not only the liquid emotions.
  */
 
 export type ModKind = "fractured" | "desecrated" | "crafted" | "bloodmark";
@@ -55,6 +61,15 @@ export interface SimMod extends CurrentMod {
   rolls: number[];
   /** Sanctification multiplies the numbers */
   factor?: number;
+  /** by an essence, an alloy or a liquid emotion */
+  isCrafted?: boolean;
+}
+
+/** The numbers of an implicit, which only Divine Orbs change. */
+export type SimImplicit = Pick<SimMod, "template" | "rolls" | "factor">;
+
+export interface SimAugment extends Augment {
+  uid: string;
 }
 
 export interface SimEnchant {
@@ -63,10 +78,11 @@ export interface SimEnchant {
   rolls: number[];
 }
 
-export type Closed = "corrupted" | "sanctified" | "destroyed";
+export type Closed = "corrupted" | "sanctified" | "destroyed" | "unique";
 
 export type Pending =
-  | { kind: "pick"; ref: string; ids: string[] }
+  /** one of the modifiers, or one of the runes when the sockets are full */
+  | { kind: "pick"; ref: string; ids: string[]; isRune?: boolean }
   | {
       kind: "reveal";
       options: SimMod[];
@@ -86,6 +102,9 @@ interface Bone {
 export interface Sim {
   item: Omit<CraftItem, "mods"> & { mods: SimMod[] };
   enchants: SimEnchant[];
+  implicits: SimImplicit[];
+  /** null is a free one, without the field the item never has sockets */
+  sockets?: { max: number; augments: Array<SimAugment | null> };
   quality?: { tag?: string; label: string; amount: number };
   notes: string[];
   closed?: Closed;
@@ -106,6 +125,11 @@ export interface World {
   textOf: (mod: Pick<CraftMod, "en" | "pt">) => string;
   isWanted: (mod: CraftMod) => boolean;
   random: () => number;
+  /** Uniques that the base can become, and the ones of the class of the item */
+  uniques?: { ofBase: string[]; ofClass: string[] };
+  nameOf?: (ref: string) => string;
+  /** the rune that lets the modifiers with this tag come */
+  runeOf?: Map<string, string>;
 }
 
 export interface Change {
@@ -158,7 +182,7 @@ export function writeRolls(
   });
 }
 
-export function modText(mod: SimMod) {
+export function modText(mod: Pick<SimMod, "template" | "rolls" | "factor">) {
   return writeRolls(mod.template, mod.rolls, mod.factor);
 }
 
@@ -176,6 +200,7 @@ function newMod(sim: Sim, mod: CraftMod, world: World, kind?: ModKind): SimMod {
     ...asCurrent(mod),
     isFractured: kind === "fractured" || kind === "bloodmark",
     isDesecrated: kind === "desecrated",
+    isCrafted: kind === "crafted",
     uid: `sim${sim.nextUid++}`,
     kind,
     source: mod,
@@ -474,7 +499,7 @@ function freeSides(sim: Sim): Generation[] {
     Array<Generation>(
       Math.max(
         0,
-        slotsPerSide(sim.item, "Rare") -
+        slotsOf(sim.item, "Rare", kept, gen) -
           kept.filter((mod) => mod.gen === gen).length,
       ),
     ).fill(gen),
@@ -488,15 +513,13 @@ function freeSides(sim: Sim): Generation[] {
 type VaalEvent =
   "nothing" | "chaos" | "enchant" | "socket" | "quality" | "jewel";
 
-export function vaalEvents(sim: Sim, omens: BenchOmen[]): VaalEvent[] {
+export function vaalEvents(sim: Sim): VaalEvent[] {
   const { item } = sim;
   const events: VaalEvent[] = ["nothing", "chaos", "enchant"];
   if (isJewel(item)) events.push("jewel");
   else if (isMartialOrArmour(item)) events.push("socket");
   else if (isWandOrStaff(item)) events.push("quality");
-  return events.filter(
-    (event) => event !== "nothing" || !isOn(omens, "Omen of Corruption"),
-  );
+  return events;
 }
 
 const isUpgraded = (id: string) => id.startsWith("CorruptionUpgrade");
@@ -532,12 +555,12 @@ export { enchantText };
 /** A jewel can pass the limit when it is corrupted. */
 const NO_LIMIT = 99;
 
-function corrupt(sim: Sim, omens: BenchOmen[], world: World): Change {
+function corrupt(sim: Sim, world: World): Change {
   const { random } = world;
   const closed: Sim = { ...sim, closed: "corrupted" };
   const { item } = sim;
   const chaos: Step = { adds: 1, removes: "any", to: item.rarity };
-  switch (pick(vaalEvents(sim, omens), random)) {
+  switch (pick(vaalEvents(sim), random)) {
     case "chaos": {
       let change: Change = { sim: closed, added: [], removed: [] };
       const before = item.mods;
@@ -565,7 +588,13 @@ function corrupt(sim: Sim, omens: BenchOmen[], world: World): Change {
     }
     case "socket":
       return {
-        sim: { ...closed, notes: [...sim.notes, "+1 engaste"] },
+        sim: {
+          ...closed,
+          sockets: {
+            max: (sim.sockets?.max ?? 0) + 1,
+            augments: [...(sim.sockets?.augments ?? []), null],
+          },
+        },
         added: ["+1 engaste"],
         removed: [],
       };
@@ -600,6 +629,246 @@ function corrupt(sim: Sim, omens: BenchOmen[], world: World): Change {
 
 // #endregion
 
+// #region sockets
+
+const MORE_SUFFIXES = "Serle's Triumph";
+const MORE_CRAFTED = "Astrid's Creativity";
+const JEWEL_SOCKET = "Cadigan's Epiphany";
+/** "Transforms all … modifiers on the item into equivalent … modifiers" */
+const TRANSFORMS: Record<string, string> = {
+  "Passion of Aldur": "Fire",
+  "Breath of Aldur": "Cold",
+  "Ire of Aldur": "Lightning",
+  "Betrayal of Aldur": "Chaos",
+};
+const ELEMENT = /Fire(?!s|T)|Cold|Lightning/;
+
+const socketed = ({ sockets }: Sim) =>
+  sockets?.augments.flatMap((augment) => augment ?? []) ?? [];
+const hasSocketed = (sim: Sim, ref: string) =>
+  socketed(sim).some((augment) => augment.ref === ref);
+
+export const craftedLimit = (sim: Sim) =>
+  hasSocketed(sim, MORE_CRAFTED) ? 2 : 1;
+
+/** Two that can't be on the same item. */
+const conflict = (a: Augment, b: Augment) =>
+  a.limit === "one" ? a.ref === b.ref : Boolean(a.limit) && a.limit === b.limit;
+
+/** Which rune gives its place, none when there is a free socket. */
+function socketTargets(
+  sim: Sim,
+  augment: Augment,
+): { isFree: boolean; targets: SimAugment[] } {
+  const now = socketed(sim);
+  const conflicts = now.filter((other) => conflict(augment, other));
+  return {
+    isFree: !conflicts.length && now.length < sim.sockets!.augments.length,
+    targets: now.filter(
+      (other) => !other.bound && conflicts.every((each) => each === other),
+    ),
+  };
+}
+
+/** What the runes that are on the item change in what it can have. */
+export function withSockets(sim: Sim, sockets: Sim["sockets"]): Sim {
+  const augments = socketed({ ...sim, sockets });
+  const tags = augments.flatMap(({ tag }) => tag ?? []);
+  const { pool } = sim.item;
+  const missing = tags.filter((tag) => !pool.tags.includes(tag));
+  return {
+    ...sim,
+    sockets,
+    item: {
+      ...sim.item,
+      pool: missing.length
+        ? { ...pool, tags: [...missing, ...pool.tags] }
+        : pool,
+      extra: augments.some(({ ref }) => ref === MORE_SUFFIXES)
+        ? { suffix: 1 }
+        : undefined,
+    },
+  };
+}
+
+/** The same modifier in another element, null when the game data has none. */
+function transformed(
+  { source }: SimMod,
+  to: string,
+  world: World,
+): CraftMod | null {
+  if (!source || !ELEMENT.test(source.type) || source.type.includes(to)) {
+    return null;
+  }
+  const type = source.type.replace(ELEMENT, to);
+  return (
+    world.mods
+      .filter(
+        (mod) =>
+          mod.type === type &&
+          mod.gen === source.gen &&
+          mod.domain === source.domain,
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(a.level - source.level) - Math.abs(b.level - source.level),
+      )[0] ?? null
+  );
+}
+
+function putAugment(
+  sim: Sim,
+  augment: Augment,
+  gone: SimAugment | undefined,
+  world: World,
+): Change {
+  const { max, augments } = sim.sockets!;
+  const next: SimAugment = { ...augment, uid: `rune${sim.nextUid}` };
+  const at = gone ? augments.indexOf(gone) : augments.indexOf(null);
+  const isJewelSocket = augment.ref === JEWEL_SOCKET;
+  const change: Change = {
+    sim: {
+      ...withSockets(sim, {
+        max: isJewelSocket ? 0 : max,
+        augments: isJewelSocket
+          ? []
+          : augments.map((other, i) => (i === at ? next : other)),
+      }),
+      notes: isJewelSocket ? [...sim.notes, "1 engaste de joia"] : sim.notes,
+      nextUid: sim.nextUid + 1,
+      fresh: [next.uid],
+    },
+    added: world.textOf(augment).split("\n"),
+    removed: gone ? world.textOf(gone).split("\n") : [],
+  };
+  const to = TRANSFORMS[augment.ref];
+  if (!to) return change;
+  const swaps = sim.item.mods.flatMap((mod) => {
+    const source = transformed(mod, to, world);
+    return source ? { mod, source } : [];
+  });
+  const result = swap(
+    change.sim,
+    swaps.map(({ mod }) => mod),
+    swaps.map(({ mod, source }) => {
+      const { template, tier } = newMod(sim, source, world);
+      return {
+        ...mod,
+        ...asCurrent(source),
+        isFractured: mod.isFractured,
+        source,
+        template,
+        tier,
+      };
+    }),
+  );
+  return {
+    sim: result.sim,
+    added: [...change.added, ...result.added],
+    removed: [...change.removed, ...result.removed],
+  };
+}
+
+function upgradable(sim: Sim, { action }: Material): SimAugment[] {
+  return action.do === "masterwork"
+    ? socketed(sim).filter(({ ref }) => action.next[ref])
+    : [];
+}
+
+/** The runes that the player can choose, when it is not clear which one. */
+function runeTargets(sim: Sim, material: Material): SimAugment[] {
+  const { action } = material;
+  if (action.do !== "socket") return upgradable(sim, material);
+  const { isFree, targets } = socketTargets(sim, action.augment);
+  return isFree ? [] : targets;
+}
+
+function useRune(
+  sim: Sim,
+  { action }: Material,
+  target: SimAugment | undefined,
+  world: World,
+): Change {
+  const augment =
+    action.do === "masterwork"
+      ? action.next[target!.ref]
+      : action.do === "socket" && action.augment;
+  return putAugment(sim, augment as Augment, target, world);
+}
+
+function whySocketBlocked(sim: Sim, material: Material): string | null {
+  const { sockets } = sim;
+  const { action } = material;
+  if (action.do === "addSocket") {
+    if (sim.closed) return "O item está corrompido";
+    return sockets && sockets.augments.length < sockets.max
+      ? null
+      : "O item já tem o máximo de engastes";
+  }
+  if (!sockets?.augments.length) {
+    return "O item não tem engaste. Abra um com o Orbe do Artífice";
+  }
+  if (action.do === "masterwork") {
+    return upgradable(sim, material).length
+      ? null
+      : "Não há no item uma runa que suba de nível";
+  }
+  if (action.do !== "socket") return null;
+  if (TRANSFORMS[action.augment.ref] === "Chaos") {
+    return "O jogo não publica os modificadores de caos equivalentes, então aqui não dá para simular";
+  }
+  const { isFree, targets } = socketTargets(sim, action.augment);
+  if (isFree || targets.length) return null;
+  const now = socketed(sim);
+  if (
+    now.every(({ bound }) => bound) &&
+    now.length === sockets.augments.length
+  ) {
+    return "Os engastes têm runas presas, que não dá para trocar";
+  }
+  return {
+    one: "O item já tem esta, e só vale 1",
+    Ancient: "O item já tem um Aprimoramento Antigo, e só vale 1",
+    AldursLegacy: "O item já tem um Legado de Aldur, e só vale 1",
+  }[action.augment.limit!];
+}
+
+// #endregion
+
+// #region Orb of Chance
+
+/** GGG doesn't tell it. Players speak of one in many hundreds. */
+export const UNIQUE_CHANCE = 0.01;
+
+function chance(sim: Sim, omens: BenchOmen[], world: World): Change {
+  const { ofBase = [], ofClass = [] } = world.uniques ?? {};
+  const isSure = isOn(omens, "Omen of the Ancients");
+  const options = isSure ? ofClass : ofBase;
+  if (isSure || (options.length && world.random() < UNIQUE_CHANCE)) {
+    const name = pick(options, world.random);
+    return {
+      sim: { ...sim, closed: "unique", notes: name ? [name] : [] },
+      added: [`Virou único${name ? `: ${name}` : ""}`],
+      removed: [],
+    };
+  }
+  return isOn(omens, "Omen of Chance")
+    ? {
+        sim,
+        added: ["Não virou único, e o presságio salvou o item"],
+        removed: [],
+      }
+    : {
+        sim: { ...sim, closed: "destroyed" },
+        added: [],
+        removed: ["O item foi destruído"],
+      };
+}
+
+// #endregion
+
+const hasRange = ({ template }: SimImplicit) => template.search(RANGE) !== -1;
+
 function applyStep(sim: Sim, step: Step, world: World): Change {
   const { removed, added } = rollStep(
     world.mods,
@@ -616,6 +885,11 @@ function applyStep(sim: Sim, step: Step, world: World): Change {
   );
 }
 
+export const whyWaiting = (pending: Pending) =>
+  pending.kind === "pick" && pending.isRune
+    ? "Escolha primeiro a runa que vai sair"
+    : "Escolha primeiro o modificador";
+
 /** Why the material can't be used now, in words for the player. */
 export function whyBlocked(
   sim: Sim,
@@ -625,9 +899,14 @@ export function whyBlocked(
 ): string | null {
   const { item, closed } = sim;
   const { action } = material;
-  if (sim.pending) return "Escolha primeiro o modificador";
+  if (sim.pending) return whyWaiting(sim.pending);
   if (closed === "destroyed") return "O item foi destruído";
+  if (closed === "unique") return "Item único não aceita craft";
   if (closed === "sanctified") return "O item está santificado";
+  // a corrupted item still takes runes
+  if (["addSocket", "socket", "masterwork"].includes(action.do)) {
+    return whySocketBlocked(sim, material);
+  }
   if (action.do === "architect") {
     if (!closed) return "Só funciona em item corrompido";
     if (sim.enchants.length > 1) return "O item já tem dois encantamentos";
@@ -686,12 +965,21 @@ export function whyBlocked(
     case "annul":
       return annulTargets(sim, omens).length ? null : "Não há o que tirar";
     case "divine":
+      if (isOn(omens, "Omen of the Blessed")) {
+        return sim.implicits.some(hasRange)
+          ? null
+          : "O item não tem implícito com número que varia";
+      }
       return item.mods.length ? null : "O item não tem modificadores";
     case "fracture":
       return fracturable(sim).length >= 4
         ? null
         : "Precisa de 4 modificadores que possam ser travados";
     case "essence": {
+      const crafted = item.mods.filter((mod) => mod.isCrafted).length;
+      if (crafted >= craftedLimit(sim)) {
+        return "O item já tem um modificador criado, de essência, liga ou emoção, e só cabe 1";
+      }
       if (essenceWays(sim, action.mods, omens).length) return null;
       const taken = new Set(item.mods.flatMap((mod) => mod.groups));
       return action.mods.every((mod) =>
@@ -772,16 +1060,7 @@ export function use(
       return change;
     }
     case "annul": {
-      const count = isOn(omens, "Omen of Greater Annulment") ? 2 : 1;
-      const gone: SimMod[] = [];
-      for (let i = 0; i < count; i += 1) {
-        const next = pick(
-          annulTargets(sim, omens).filter((mod) => !gone.includes(mod)),
-          random,
-        );
-        if (next) gone.push(next);
-      }
-      return swap(sim, gone, []);
+      return swap(sim, [pick(annulTargets(sim, omens), random)!], []);
     }
     case "fracture": {
       const locked = pick(fracturable(sim), random)!;
@@ -798,7 +1077,14 @@ export function use(
     }
     case "divine": {
       const isHoly = isOn(omens, "Omen of Sanctification");
+      const onlyImplicit = isOn(omens, "Omen of the Blessed");
+      const implicits = sim.implicits.map((implicit) =>
+        isHoly
+          ? implicit
+          : { ...implicit, rolls: newRolls(implicit.template, random) },
+      );
       const mods = sim.item.mods.map((mod) => {
+        if (onlyImplicit) return mod;
         if (isHoly) return { ...mod, factor: 0.78 + random() * 0.44 };
         return mod.isFractured
           ? mod
@@ -811,10 +1097,16 @@ export function use(
         sim: {
           ...sim,
           item: { ...sim.item, mods },
+          implicits,
           fresh: changed.map((mod) => mod.uid),
           closed: isHoly ? "sanctified" : undefined,
         },
-        added: changed.map(modText),
+        added: [
+          ...implicits
+            .filter((each, i) => modText(each) !== modText(sim.implicits[i]))
+            .map((implicit) => `Implícito: ${modText(implicit)}`),
+          ...changed.map(modText),
+        ],
         removed: [],
       };
     }
@@ -825,7 +1117,12 @@ export function use(
       return swap(
         sim,
         gone ? [gone] : [],
-        [newMod(sim, mod, world, essenceKind(material))],
+        [
+          {
+            ...newMod(sim, mod, world, essenceKind(material)),
+            isCrafted: true,
+          },
+        ],
         { rarity: "Rare" },
       );
     }
@@ -883,7 +1180,34 @@ export function use(
           : [],
       };
     case "vaal":
-      return corrupt(sim, omens, world);
+      return corrupt(sim, world);
+    case "chance":
+      return chance(sim, omens, world);
+    case "addSocket": {
+      const { max, augments } = sim.sockets!;
+      return {
+        sim: { ...sim, sockets: { max, augments: [...augments, null] } },
+        added: ["+1 engaste"],
+        removed: [],
+      };
+    }
+    case "socket":
+    case "masterwork": {
+      const targets = runeTargets(sim, material);
+      if (targets.length < 2) return useRune(sim, material, targets[0], world);
+      return {
+        ...same,
+        sim: {
+          ...sim,
+          pending: {
+            kind: "pick",
+            ref: material.ref,
+            ids: targets.map(({ uid }) => uid),
+            isRune: true,
+          },
+        },
+      };
+    }
     case "architect": {
       const found = pick(enchantsFor(sim, world), random);
       if (!found || random() < 0.5) {
@@ -918,12 +1242,11 @@ export function use(
   }
 }
 
-export function essenceKind({ ref, tab }: Material): ModKind | undefined {
-  // these two say it in the patch notes of 1.0.0
-  if (ref === "Essence of the Breach" || ref === "Potent Liquid Contempt") {
-    return "fractured";
-  }
-  return tab === "delirium" ? "crafted" : undefined;
+/** Their description says "Fractured Crafted modifier". */
+const FRACTURED = /^(Essence of the Breach|(Ancient )?Potent Liquid Contempt)$/;
+
+export function essenceKind({ ref }: Material): ModKind {
+  return FRACTURED.test(ref) ? "fractured" : "crafted";
 }
 
 function ask(
@@ -973,8 +1296,12 @@ export function answer(
     return change;
   }
 
-  const gone = before.item.mods.find((mod) => mod.uid === id);
   const material = materials.find(({ ref }) => ref === pending.ref);
+  if (pending.isRune && material && pending.ids.includes(id)) {
+    const target = socketed(before).find((augment) => augment.uid === id);
+    return target ? useRune(take(before), material, target, world) : null;
+  }
+  const gone = before.item.mods.find((mod) => mod.uid === id);
   if (!gone || !material || !pending.ids.includes(id)) return null;
   const sim = take(before);
   const { action } = material;
@@ -1011,11 +1338,8 @@ export interface Forecast {
   others: Array<{ text: string; chance?: number }>;
 }
 
-const evenly = (mods: SimMod[], times = 1) =>
-  mods.map(({ uid }) => ({
-    id: uid,
-    chance: Math.min(1, times / mods.length),
-  }));
+const evenly = (mods: SimMod[]) =>
+  mods.map(({ uid }) => ({ id: uid, chance: 1 / mods.length }));
 
 const pairs = (n: number) => (n * (n - 1)) / 2;
 
@@ -1121,8 +1445,7 @@ export function forecast(
       return { ...none, ...result, losses };
     }
     case "annul": {
-      const count = isOn(omens, "Omen of Greater Annulment") ? 2 : 1;
-      return { ...none, losses: evenly(annulTargets(sim, omens), count) };
+      return { ...none, losses: evenly(annulTargets(sim, omens)) };
     }
     case "fracture": {
       const mods = fracturable(sim);
@@ -1141,7 +1464,9 @@ export function forecast(
           {
             text: isOn(omens, "Omen of Sanctification")
               ? "Todos os números são multiplicados por 0,78 a 1,22 e o item não muda mais"
-              : "Todos os números mudam, para melhor ou para pior",
+              : isOn(omens, "Omen of the Blessed")
+                ? "Só os números do implícito mudam, para melhor ou para pior"
+                : "Todos os números mudam, para melhor ou para pior",
           },
         ],
       };
@@ -1261,7 +1586,7 @@ export function forecast(
         ],
       };
     case "vaal": {
-      const events = vaalEvents(sim, omens);
+      const events = vaalEvents(sim);
       const chance = 1 / events.length;
       const loose = item.mods.filter((mod) => !mod.isFractured);
       const enchants = enchantsFor(sim, world);
@@ -1292,6 +1617,60 @@ export function forecast(
         ),
       };
     }
+    case "chance": {
+      const { ofBase = [], ofClass = [] } = world.uniques ?? {};
+      const isSure = isOn(omens, "Omen of the Ancients");
+      const names = isSure ? ofClass : ofBase;
+      const failure = isOn(omens, "Omen of Chance")
+        ? "Nada muda: o presságio salva o item"
+        : "O item é destruído, o que acontece quase sempre";
+      return {
+        ...none,
+        others: [
+          ...(isSure ? [] : [{ text: failure }]),
+          ...(!names.length && !isSure
+            ? [{ text: "Esta base não tem item único" }]
+            : names.map((name) => ({ text: `Pode virar: ${name}` }))),
+        ],
+      };
+    }
+    case "addSocket":
+      return {
+        ...none,
+        others: [{ text: "Abre 1 engaste para uma runa", chance: 1 }],
+      };
+    case "masterwork":
+      return {
+        ...none,
+        others: upgradable(sim, material).map(({ ref }) => ({
+          text: `${nameIn(world, ref)} vira ${nameIn(world, action.next[ref].ref)}: ${world
+            .textOf(action.next[ref])
+            .replace(/\n/g, "; ")}`,
+        })),
+      };
+    case "socket": {
+      const { augment } = action;
+      const targets = runeTargets(sim, material);
+      const opened = augment.tag ? familiesOf(augment.tag, world) : [];
+      return {
+        ...none,
+        others: [
+          ...(targets.length
+            ? [
+                {
+                  text:
+                    targets.length > 1
+                      ? "Os engastes estão cheios: você escolhe qual runa sai, e ela se perde"
+                      : `Entra no lugar de ${nameIn(world, targets[0].ref)}, que se perde`,
+                },
+              ]
+            : []),
+          ...opened.map((mod) => ({
+            text: `Passa a poder vir: ${world.textOf(mod)}`,
+          })),
+        ],
+      };
+    }
     case "architect": {
       const enchants = enchantsFor(sim, world);
       return {
@@ -1318,6 +1697,21 @@ export function forecast(
       };
     }
   }
+}
+
+const nameIn = (world: World, ref: string) => world.nameOf?.(ref) ?? ref;
+
+/** The best one of each modifier that only comes with the tag of a rune. */
+function familiesOf(tag: string, world: World): CraftMod[] {
+  const best = new Map<string, CraftMod>();
+  for (const mod of world.mods) {
+    if (!mod.spawn.some(([each, weight]) => each === tag && weight > 0)) {
+      continue;
+    }
+    const key = familyKey(mod);
+    if (mod.level >= (best.get(key)?.level ?? 0)) best.set(key, mod);
+  }
+  return [...best.values()].sort((a, b) => a.gen.localeCompare(b.gen));
 }
 
 /** Nobody chooses to lose a modifier that is good. */
@@ -1395,6 +1789,10 @@ export function impossible(
   }
   const why = ({ best, level }: { best: CraftMod; level: number }) => {
     if (best.domain === "conquerors") return "Só vem com frasco de sangue";
+    const rune = best.spawn
+      .filter(([tag, weight]) => weight > 0 && !item.pool.tags.includes(tag))
+      .flatMap(([tag]) => world.runeOf?.get(tag) ?? [])[0];
+    if (rune) return `Só vem com ${nameIn(world, rune)} no item`;
     if (isExclusive(best)) {
       const isBreach = best.spawn.some(
         ([tag, weight]) => tag === ALTERED && weight > 0,
@@ -1411,7 +1809,6 @@ export function impossible(
       kept.filter((mod) => mod.gen === best.gen).length >=
       slotsOf(item, rarity, kept, best.gen);
     if (isClosed && !canOpen) return `Não cabe mais ${NAME[best.gen]}`;
-    if (step?.sameType) return "Não é do tipo dos que já estão no item";
     if (isClosed) return `O ${NAME[best.gen]} não abre espaço`;
     return null;
   };

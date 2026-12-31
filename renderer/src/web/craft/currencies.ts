@@ -13,7 +13,7 @@ export interface CraftCurrency {
 export interface Omen {
   ref: string;
   /** crafting items that use it up, without the Greater and Perfect */
-  works: "Exalted Orb" | "Regal Orb" | "Chaos Orb" | "Orb of Alchemy";
+  works: "Exalted Orb" | "Chaos Orb";
   change: Partial<Step>;
 }
 
@@ -67,7 +67,6 @@ export const OMENS: Omen[] = [
       works: "Exalted Orb",
       change: { only },
     },
-    { ref: `Omen of ${name} Coronation`, works: "Regal Orb", change: { only } },
     {
       ref: `Omen of ${name} Erasure`,
       works: "Chaos Orb",

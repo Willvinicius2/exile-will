@@ -26,9 +26,18 @@ export function percent(value: number) {
 
 /** The icon is the same in every grade, so the slot shows a number. */
 export function gradeOf(ref: string): string | undefined {
-  const isEssence = ref.includes("Essence of");
-  if (ref.startsWith("Lesser ")) return "I";
-  if (ref.startsWith("Greater ")) return isEssence ? "III" : "II";
-  if (ref.startsWith("Perfect ")) return isEssence ? "IV" : "III";
-  return isEssence && itemOf(`Lesser ${ref}`) ? "II" : undefined;
+  const [, word, family] = /^(Lesser |Greater |Perfect |)(.*)$/.exec(ref)!;
+  const hasLesser = itemOf(`Lesser ${family}`) !== undefined;
+  // "Greater Rune of Tithing" is the only one of its kind
+  if (word && !hasLesser && !itemOf(family)) return undefined;
+  switch (word) {
+    case "Lesser ":
+      return "I";
+    case "Greater ":
+      return hasLesser ? "III" : "II";
+    case "Perfect ":
+      return hasLesser ? "IV" : "III";
+    default:
+      return hasLesser ? "II" : undefined;
+  }
 }

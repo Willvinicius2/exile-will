@@ -73,6 +73,39 @@
         >
           {{ text }}
         </div>
+        <component
+          :is="canPick(socket.id) ? 'button' : 'div'"
+          v-for="socket in runes"
+          :key="socket.id"
+          :data-gamepad-answer="canPick(socket.id) || undefined"
+          :data-new="socket.isNew || undefined"
+          :class="[
+            $style.socket,
+            {
+              [$style.modNew]: socket.isNew,
+              [$style.modPick]: canPick(socket.id),
+            },
+          ]"
+          :title="nameOf(socket.ref!)"
+          @click="canPick(socket.id) && emit('answer', socket.id)"
+        >
+          <material-icon :name="socket.ref!" class="h-7 w-7 shrink-0" />
+          <span class="min-w-0 flex-1 whitespace-pre-line text-left">{{
+            socket.text
+          }}</span>
+          <i
+            v-if="socket.isBound"
+            class="fas fa-lock text-sm"
+            title="Fica presa no item"
+          />
+        </component>
+        <div v-if="freeSockets" :class="$style.socketFree">
+          {{
+            freeSockets === 1
+              ? "1 engaste livre"
+              : `${freeSockets} engastes livres`
+          }}
+        </div>
         <template v-for="side in sides" :key="side.gen">
           <div :class="$style.sideTitle">
             <span>{{ side.gen === "prefix" ? "Prefixos" : "Sufixos" }}</span>
@@ -120,7 +153,7 @@
             :key="n"
             :class="$style.free"
           >
-            livre
+            vazio
           </div>
         </template>
         <div
@@ -160,6 +193,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type { BenchItem, BenchMod, BenchPreview, BenchQuestion } from "./bench";
 import { iconOf, nameOf, percent } from "./show";
+import MaterialIcon from "./MaterialIcon.vue";
 import ui from "./bench.module.css";
 
 const RARITY = { Normal: "Normal", Magic: "Mágico", Rare: "Raro" };
@@ -190,9 +224,7 @@ const sides = computed(() =>
   (["prefix", "suffix"] as const)
     .map((gen) => {
       const mods = props.item.mods.filter((mod) => mod.gen === gen);
-      const { rarity, maxPerSide } = props.item;
-      const max = rarity === "Normal" ? 0 : rarity === "Magic" ? 1 : maxPerSide;
-      return { gen, mods, max: Math.max(max, mods.length) };
+      return { gen, mods, max: Math.max(props.item.max[gen], mods.length) };
     })
     .filter(({ max }) => max > 0),
 );
@@ -201,9 +233,9 @@ const sides = computed(() =>
 const list = ref<HTMLElement | null>(null);
 watch(
   () =>
-    props.item.mods
-      .filter((mod) => mod.isNew)
-      .map((mod) => mod.id)
+    [...props.item.mods, ...props.item.sockets]
+      .filter((each) => each.isNew)
+      .map((each) => each.id)
       .join(),
   async (ids) => {
     if (!ids) return;
@@ -211,6 +243,11 @@ watch(
     const arrived = list.value?.querySelector("[data-new]");
     arrived?.scrollIntoView?.({ block: "nearest" });
   },
+);
+
+const runes = computed(() => props.item.sockets.filter(({ ref }) => ref));
+const freeSockets = computed(
+  () => props.item.sockets.length - runes.value.length,
 );
 
 function canPick(id: string) {
@@ -275,6 +312,18 @@ function riskOf(id: string) {
   @apply mb-1 pb-1 text-center;
   color: #a5b4fc;
   border-bottom: 1px solid rgba(168, 85, 247, 0.3);
+}
+
+.socket {
+  @apply mb-1 flex w-full items-center gap-2 rounded-md px-2 leading-tight;
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.1);
+}
+
+.socketFree {
+  @apply mb-1 rounded-md px-2 text-center;
+  color: #7aa7b5;
+  border: 1px dashed rgba(34, 211, 238, 0.35);
 }
 
 .sideTitle {

@@ -16,7 +16,7 @@ export interface BenchTab {
 
 /** The simulation waits for the player, nothing else can be used meanwhile. */
 export type BenchQuestion =
-  /** click on one modifier of the item, `answer` gets its `BenchMod.id` */
+  /** click on one modifier or rune of the item, `answer` gets its `id` */
   | { kind: "pick"; title: string; ids: string[] }
   /** the Well of Souls: one of these stays, `answer` gets its `id` */
   | {
@@ -56,10 +56,23 @@ export interface BenchMod {
   isWanted?: boolean;
 }
 
+/** One socket of the item, without a `ref` when it is free. */
+export interface BenchSocket {
+  id: string;
+  /** English name of the rune */
+  ref?: string;
+  text?: string;
+  /** Socket-bound, it can't be replaced */
+  isBound?: boolean;
+  isNew?: boolean;
+}
+
 export interface BenchItem {
   rarity: Rarity;
   itemLevel: number;
-  maxPerSide: number;
+  /** how many modifiers fit on each side now */
+  max: Record<Generation, number>;
+  sockets: BenchSocket[];
   mods: BenchMod[];
   /** implicit and corrupted enchantments, shown above the modifiers */
   implicits: string[];
@@ -87,6 +100,8 @@ export interface BenchPreview {
   loses: Array<{ id: string; chance: number }>;
   /** results that are not a modifier, like the ones of the Vaal Orb */
   others: Array<{ text: string; chance?: number }>;
+  /** nothing in `others` depends on luck */
+  isCertain?: boolean;
 }
 
 export interface BenchSuggestion {

@@ -1,3 +1,4 @@
+import { canSpawn } from "./engine";
 import type { CraftMod, Generation, Pool, WeightOf } from "./engine";
 
 /** One modifier that an essence can put on the item. */
@@ -16,9 +17,30 @@ export interface EssenceMod {
 export interface Estimates {
   /** page of the site for each one of `CraftData.pools` */
   pools: Array<string | null>;
+  /** pages without weights, which take the ones of similar items */
+  borrowed: string[];
+  /** pages without weights that have no similar item either */
+  unknown: string[];
   /** a number, or one for each page when they are different */
   weights: Record<string, number | Record<string, number>>;
   essences: Record<string, Record<string, EssenceMod[]>>;
+}
+
+/** A rune, soul core, idol and so on, that goes in a socket of the item. */
+export interface CraftAugment {
+  kind: "Rune" | "SoulCore" | "Idol" | "AbyssalEye" | "CongealedMist";
+  /** "one": only one of the same, the others: only one of the whole family */
+  limit?: "one" | "Ancient" | "AldursLegacy";
+  /** can't be replaced */
+  bound?: true;
+  effects: Array<{
+    /** classes of item, see `Pool.class` */
+    classes: string[];
+    en: string;
+    pt: string;
+    /** the item can roll the modifiers that need this tag */
+    tag?: string;
+  }>;
 }
 
 /** A corrupted enchantment, `CorruptionUpgrade…` are the improved ones. */
@@ -32,6 +54,8 @@ export interface CraftData {
   bases: Record<string, number>;
   mods: CraftMod[];
   enchants: CraftEnchant[];
+  /** by the English name */
+  augments: Record<string, CraftAugment>;
   estimates?: Estimates;
 }
 
@@ -74,18 +98,27 @@ function pageOf(data: CraftData, pool: Pool): string | null {
 /** Null when there is no estimate for this kind of item. */
 export function weightsFor(data: CraftData, pool: Pool): WeightOf | null {
   const page = pageOf(data, pool);
-  if (!page) return null;
+  if (!page || data.estimates!.unknown.includes(page)) return null;
   const { weights } = data.estimates!;
   const find = (id: string) => {
     const weight = weights[id];
     return typeof weight === "object" ? weight[page] : weight;
   };
-  // the few that the site doesn't have count as rare ones
-  const rarest = data.mods.reduce((least, { id }) => {
-    const weight = find(id);
-    return weight ? Math.min(least, weight) : least;
-  }, 1000);
-  return ({ id }) => find(id) ?? rarest;
+  // the ones that the site doesn't have, like the ones of the runes, are as
+  // likely as the one in the middle
+  const tags = new Set(pool.tags);
+  const known = data.mods
+    .filter((mod) => canSpawn(mod, pool.domain, tags))
+    .flatMap(({ id }) => find(id) ?? [])
+    .sort((a, b) => a - b);
+  const usual = known[Math.floor(known.length / 2)] ?? 1000;
+  return ({ id }) => find(id) ?? usual;
+}
+
+/** The estimate of this kind of item comes from the other kinds. */
+export function isBorrowed(data: CraftData, pool: Pool): boolean {
+  const page = pageOf(data, pool);
+  return Boolean(page && data.estimates!.borrowed.includes(page));
 }
 
 export function essencesOf(

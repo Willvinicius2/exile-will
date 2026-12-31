@@ -25,6 +25,11 @@ import {
   searchSteps,
   sellerPrices,
 } from "@/web/price-check/compact/estimate";
+import {
+  emptyMods,
+  emptySides,
+  emptyLabel,
+} from "@/web/price-check/compact/empty";
 import { pickCurrentLeague } from "@/web/background/Leagues";
 
 function requestFor(text: string, matching: number) {
@@ -36,7 +41,7 @@ function requestFor(text: string, matching: number) {
     searchStatRange: 15,
   } as Parameters<typeof createPresets>[1]);
   const preset = presets.find((p) => p.id === active)!;
-  return createSimilarRequest(preset.filters, preset.stats, item, matching);
+  return createSimilarRequest(preset.filters, preset.stats, item, { matching });
 }
 
 const listing = (
@@ -54,7 +59,7 @@ function ringChoices() {
     searchStatRange: 15,
   } as Parameters<typeof createPresets>[1]);
   const preset = presets.find((p) => p.id === active)!;
-  return { choices: modChoices(preset.stats, true), preset, item };
+  return { choices: modChoices(preset.stats, item), preset, item };
 }
 
 describe("compact price", () => {
@@ -82,7 +87,7 @@ describe("compact price", () => {
     } as Parameters<typeof createPresets>[1]);
     const preset = presets.find((p) => p.id === active)!;
 
-    const choices = modChoices(preset.stats, true);
+    const choices = modChoices(preset.stats, item);
     expect(choices.length).toBeGreaterThanOrEqual(3);
     expect(choices.every((c) => !c.stat.disabled)).toBe(true);
     expect(
@@ -95,7 +100,7 @@ describe("compact price", () => {
       preset.filters,
       [first.stat, second.stat],
       item,
-      2,
+      { matching: 2 },
     );
     const count = query.stats.find(
       (group) => group.type === "and" && group.filters.length === 2,
@@ -192,7 +197,7 @@ describe("compact price", () => {
         searchStatRange: 15,
       } as Parameters<typeof createPresets>[1]);
       const preset = presets.find((p) => p.id === active)!;
-      const choices = modChoices(preset.stats, true);
+      const choices = modChoices(preset.stats, item);
       const properties = choices.filter((c) => c.isProperty).map((c) => c.stat);
       const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
       // more than any item has
@@ -208,12 +213,13 @@ describe("compact price", () => {
         for (let needed = 1; needed <= total; needed += 1) {
           const steps = searchSteps(properties, picked, needed, room);
           expect(steps.length).toBeLessThanOrEqual(2);
-          for (const { stats, matching } of steps) {
+          for (const step of steps) {
+            const { stats, matching } = step;
             const request = createSimilarRequest(
               preset.filters,
               stats,
               item,
-              matching,
+              step,
             );
             expect(complexityOf(request)).toBeLessThanOrEqual(MAX_COMPLEXITY);
             expect(matching).toBeGreaterThan(0);
@@ -231,14 +237,18 @@ describe("compact price", () => {
     expect(all.matching).toBe(4);
     expect(looser).toMatchObject({ matching: 2 });
 
-    const few = createSimilarRequest(preset.filters, mods.slice(0, 2), item, 2);
+    const few = createSimilarRequest(preset.filters, mods.slice(0, 2), item, {
+      matching: 2,
+    });
     expect(few.query.filters.trade_filters?.filters.collapse).toBeDefined();
     expect(few.query.filters.misc_filters?.filters.mirrored).toBeDefined();
     // the empty group costs as much as a modifier
     expect(few.query.stats.every((group) => group.filters.length)).toBe(true);
 
     const six = [...mods, ...mods].slice(0, 6).map((stat) => ({ ...stat }));
-    const many = createSimilarRequest(preset.filters, six, item, 6);
+    const many = createSimilarRequest(preset.filters, six, item, {
+      matching: 6,
+    });
     expect(many.query.stats.at(-1)!.filters).toHaveLength(6);
     expect(complexityOf(many)).toBeLessThanOrEqual(MAX_COMPLEXITY);
   });
@@ -263,14 +273,62 @@ describe("compact price", () => {
     const [first] = choices.filter((c) => !c.isProperty);
     expect(first.firstMin).toBe(first.stat.roll!.min);
     first.stat.roll!.min = undefined;
-    const { query } = createSimilarRequest(
-      preset.filters,
-      [first.stat],
-      item,
-      1,
-    );
+    const { query } = createSimilarRequest(preset.filters, [first.stat], item, {
+      matching: 1,
+    });
     const sent = query.stats.flatMap((group) => group.filters);
     expect(sent.at(-1)!.value?.min).toBeUndefined();
+  });
+
+  it("compares only with items that have as much room left", () => {
+    // two modifiers: one prefix and one suffix
+    const text = RareWithImplicit.rawText;
+    const [head, ...rest] = text.split(/(?=\{ (?:Prefix|Suffix) Modifier)/);
+    const prefix = rest.find((mod) => mod.startsWith("{ Prefix"))!;
+    const suffix = rest.find((mod) => mod.startsWith("{ Suffix"))!;
+    const item = parseClipboard(
+      head + prefix.replace(/\n-+[^]*$/, "\n") + suffix,
+    )._unsafeUnwrap();
+    const { presets, active } = createPresets(item, {
+      ...createTestCreateOptions(),
+      listingType: "securable",
+      searchStatRange: 15,
+    } as Parameters<typeof createPresets>[1]);
+    const preset = presets.find((p) => p.id === active)!;
+    const choices = modChoices(preset.stats, item);
+    expect(choices[0]).toMatchObject({
+      enabled: true,
+      empty: { prefix: 2, suffix: 2 },
+    });
+    expect(emptyLabel(choices[0].empty!)).toBe("4 modificadores vazios");
+    expect(emptySides(choices[0].empty!)).toBe("2 prefixos e 2 sufixos");
+    expect(emptyLabel({ prefix: 0, suffix: 1 })).toBe("1 modificador vazio");
+    expect(emptySides({ prefix: 0, suffix: 1 })).toBe("1 sufixo");
+
+    const properties = choices.filter((c) => c.isProperty).map((c) => c.stat);
+    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+    const room = roomForMods(preset.filters, properties, item);
+    const search = (required: typeof properties) =>
+      searchSteps(required, mods, mods.length, room).map((step) =>
+        createSimilarRequest(preset.filters, step.stats, item, step)
+          .query.stats.flatMap((group) => group.filters)
+          .filter(({ id }) => id.includes("number_of_empty"))
+          .map(({ id, value }) => [id.split("_").at(-2), value?.min]),
+      );
+    const [strict, loose] = search(properties);
+    expect(strict).toEqual([
+      ["prefix", 2],
+      ["suffix", 2],
+    ]);
+    expect(loose).toEqual([["affix", 4]]);
+    // the player turned it off
+    const off = search(properties.filter((stat) => stat !== choices[0].stat));
+    expect(off.flat()).toEqual([]);
+  });
+
+  it("says nothing about room on a full item", () => {
+    const item = parseClipboard(HighDamageRareItem.rawText)._unsafeUnwrap();
+    expect(emptyMods(item, [])).toBeNull();
   });
 
   it("keeps one price per seller and skips unknown currency", () => {

@@ -40,7 +40,11 @@ import type { Sim, SimMod } from "./simulate";
 const RANGE = /\((-?[\d.]+)-(-?[\d.]+)\)/g;
 
 /** "+(85-99) to maximum Life" as the game writes it: "+92(85-99) to…" */
-export function gameText({ template, rolls, factor = 1 }: SimMod): string {
+export function gameText({
+  template,
+  rolls,
+  factor = 1,
+}: Pick<SimMod, "template" | "rolls" | "factor">): string {
   let i = 0;
   return template.replace(RANGE, (range: string, from: string, to: string) => {
     const digits = Math.max(
@@ -80,6 +84,24 @@ const NO_PROPERTIES: Partial<ParsedItem> = {
   weaponSPIRIT: undefined,
 };
 
+const isRune = ({ info }: ParsedModifier) =>
+  info.type === ModifierType.Augment || info.type === ModifierType.AddedAugment;
+
+function socketsOf(
+  { augmentSockets }: ParsedItem,
+  { sockets }: Sim,
+): ParsedItem["augmentSockets"] {
+  if (!augmentSockets || !sockets) return augmentSockets;
+  const { augments } = sockets;
+  return {
+    ...augmentSockets,
+    empty: augments.filter((augment) => !augment).length,
+    current: augments.length,
+    available: augments.filter((augment) => !augment?.bound).length,
+    augments: [],
+  };
+}
+
 function isSlotMod({ info }: ParsedModifier) {
   return (
     TAKES_A_SLOT.has(info.type) &&
@@ -87,15 +109,11 @@ function isSlotMod({ info }: ParsedModifier) {
   );
 }
 
-function readMod(
-  mod: SimMod,
+function readStats(
+  mod: Pick<SimMod, "template" | "rolls" | "factor">,
+  type: ModifierType,
   item: ParsedItem,
-  written?: ParsedModifier,
-): ParsedModifier {
-  const type =
-    (mod.kind && TYPES[mod.kind]) ??
-    written?.info.type ??
-    ModifierType.Explicit;
+): ParsedStat[] {
   const stats: ParsedStat[] = [];
   const strings = linesToStatStrings(gameText(mod).split("\n"));
   let next = strings.next();
@@ -108,6 +126,19 @@ function readMod(
     if (stat) stats.push(stat);
     next = strings.next(stat !== undefined);
   }
+  return stats;
+}
+
+function readMod(
+  mod: SimMod,
+  item: ParsedItem,
+  written?: ParsedModifier,
+): ParsedModifier {
+  const type =
+    (mod.kind && TYPES[mod.kind]) ??
+    written?.info.type ??
+    ModifierType.Explicit;
+  const stats = readStats(mod, type, item);
   return {
     info: { type, generation: mod.gen, tier: mod.tier, tags: [] },
     // the game wrote it in a way that only the whole item explains
@@ -118,8 +149,16 @@ function readMod(
 /** The item of the player as it is on the bench now. */
 export function simToItem(item: ParsedItem, sim: Sim): ParsedItem {
   const written = item.newMods.filter(isSlotMod);
+  let implicit = 0;
+  const others = item.newMods.flatMap((mod) => {
+    // the buyer puts other runes on it, so they are not compared
+    if (isSlotMod(mod) || isRune(mod)) return [];
+    if (mod.info.type !== ModifierType.Implicit) return mod;
+    const stats = readStats(sim.implicits[implicit++], mod.info.type, item);
+    return stats.length ? { ...mod, stats } : mod;
+  });
   const newMods = [
-    ...item.newMods.filter((mod) => !isSlotMod(mod)),
+    ...others,
     ...sim.item.mods.map((mod) => {
       const idx = /^item(\d+)$/.exec(mod.uid)?.[1];
       return readMod(mod, item, idx ? written[+idx] : undefined);
@@ -135,6 +174,7 @@ export function simToItem(item: ParsedItem, sim: Sim): ParsedItem {
     isFractured:
       newMods.some(({ info }) => info.type === ModifierType.Fractured) ||
       undefined,
+    augmentSockets: socketsOf(item, sim),
     newMods,
     statsByType: sumStatsByModType(newMods),
     unknownModifiers: [],
@@ -169,7 +209,7 @@ export async function estimateValue(item: ParsedItem): Promise<ItemValue> {
   if (!league) return { state: "error", text: "Sem conexão com o trade" };
 
   const { filters, stats } = itemPreset(item);
-  const enabled = modChoices(stats, true).filter((choice) => choice.enabled);
+  const enabled = modChoices(stats, item).filter((choice) => choice.enabled);
   const properties = enabled.filter((c) => c.isProperty).map((c) => c.stat);
   const mods = enabled.filter((c) => !c.isProperty).map((c) => c.stat);
   if (!mods.length) {
@@ -184,12 +224,7 @@ export async function estimateValue(item: ParsedItem): Promise<ItemValue> {
   );
   await waitForPrices();
   for (const step of steps) {
-    const request = createSimilarRequest(
-      filters,
-      step.stats,
-      item,
-      step.matching,
-    );
+    const request = createSimilarRequest(filters, step.stats, item, step);
     const found = await requestTradeResultList(request, league);
     if (!found.result.length) continue;
     const listings = await requestResults(
@@ -216,6 +251,8 @@ function keyOf(sim: Sim) {
   return JSON.stringify([
     sim.item.rarity,
     sim.closed,
+    sim.implicits.map(gameText),
+    sim.sockets?.augments.map((augment) => augment?.bound && augment.ref),
     sim.item.mods.map((mod) => [mod.kind, gameText(mod)]),
   ]);
 }
@@ -270,6 +307,9 @@ export function useItemValue(
     };
     if (sim.closed === "destroyed") {
       return show({ state: "none", text: "O item foi destruído" });
+    }
+    if (sim.closed === "unique") {
+      return show({ state: "none", text: "Virou único: veja o preço dele" });
     }
     show({ state: "wait" });
     const ask = async () => await estimate(simToItem(parsed, sim));

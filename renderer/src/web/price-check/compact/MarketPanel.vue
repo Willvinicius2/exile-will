@@ -204,7 +204,13 @@
           <div
             v-for="(choice, idx) in choices"
             :key="idx"
-            :class="[$style.mod, { [$style.modOff]: !choice.enabled }]"
+            :class="[
+              $style.mod,
+              {
+                [$style.modOff]: !choice.enabled,
+                [$style.modEmpty]: choice.empty,
+              },
+            ]"
             :data-picked="isPicked('mod', idx)"
           >
             <label class="flex min-w-0 flex-1 cursor-pointer gap-2">
@@ -214,7 +220,16 @@
                 :checked="choice.enabled"
                 @change="toggle(choice)"
               />
-              <span>{{ modText(choice.stat) }}</span>
+              <span v-if="choice.empty">
+                <b>{{ emptyLabel(choice.empty) }}</b>
+                <br />{{ emptySides(choice.empty) }}
+                <span class="block" :class="$style.hint">{{
+                  choice.enabled
+                    ? "Só compara com itens que também têm esse espaço"
+                    : "Compara também com itens cheios, que valem mais"
+                }}</span>
+              </span>
+              <span v-else>{{ modText(choice.stat) }}</span>
             </label>
             <span v-if="choice.stat.roll" class="flex shrink-0 items-center">
               <input
@@ -305,6 +320,7 @@ import {
 import TooltipItem from "../trade/TooltipItem.vue";
 import { movePick, PickedLine, stepMin } from "./gamepad";
 import { timeAgo } from "./age";
+import { emptyLabel, emptySides } from "./empty";
 import CurrencyIcon from "./CurrencyIcon.vue";
 import UpdateButton from "@/web/ui/UpdateButton.vue";
 import { APP_NAME } from "@/web/app";
@@ -855,6 +871,11 @@ onUnmounted(() => {
 
 .mod {
   @apply flex items-start gap-2 rounded-lg px-1 py-2 text-sm;
+}
+
+.modEmpty {
+  @apply mb-1 px-2;
+  background: rgba(168, 85, 247, 0.16);
 }
 
 .modOff {

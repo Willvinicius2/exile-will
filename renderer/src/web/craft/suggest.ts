@@ -40,11 +40,7 @@ interface Option {
 }
 
 /** They are for a moment that the player chooses, not to go on crafting. */
-const NEVER = new Set([
-  "Omen of Putrefaction",
-  "Omen of Sanctification",
-  "Omen of Corruption",
-]);
+const NEVER = new Set(["Omen of Putrefaction", "Omen of Sanctification"]);
 /** Below this it is better to say nothing. */
 const MIN_CHANCE = 0.005;
 const MAX_RISK = 0.34;

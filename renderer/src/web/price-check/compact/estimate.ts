@@ -11,6 +11,7 @@ import {
   PricingResult,
   tradeIdToQuery,
 } from "../trade/pathofexile-trade";
+import { emptyMods, emptyQuery, emptyStat, isEmptyStat } from "./empty";
 import type { ModChoice } from "./types";
 
 /** With fewer than this the list goes on with the less similar ones. */
@@ -86,11 +87,12 @@ export function splitStats(stats: StatFilter[]) {
 }
 
 /** What the player can compare by, with the default choice already made. */
-export function modChoices(
-  stats: StatFilter[],
-  compareMods: boolean,
-): ModChoice[] {
-  const choices = stats.flatMap((stat) => {
+export function modChoices(stats: StatFilter[], item: ParsedItem): ModChoice[] {
+  const compareMods = shouldCompareMods(item);
+  // the preset has its own line, that is off and only looks at one side
+  const known = stats.filter((stat) => !isEmptyStat(stat));
+  const empty = compareMods && emptyMods(item, known);
+  const choices: ModChoice[] = known.flatMap((stat) => {
     const enabled = compareMods || !stat.disabled;
     const { required, similar } = splitStats([stat]);
     return [
@@ -105,6 +107,10 @@ export function modChoices(
       choice.enabled = choice.isProperty || best.includes(choice.stat);
     }
   }
+  if (empty) {
+    const stat = emptyStat(empty);
+    choices.unshift({ stat, enabled: true, isProperty: true, empty });
+  }
   return choices;
 }
 
@@ -116,6 +122,8 @@ export function firstMatching(total: number, purpose: "list" | "price") {
 export interface SearchStep {
   stats: StatFilter[];
   matching: number;
+  /** the empty modifiers can be on the other side of the item */
+  anySide?: boolean;
 }
 
 type TradeRequest = ReturnType<typeof createTradeRequest>;
@@ -195,14 +203,27 @@ function makeRoom(body: TradeRequest, extra = 0): boolean {
   return fits();
 }
 
+/** The search before the modifiers of the item are added to it. */
+function requestWithout(
+  filters: ItemFilters,
+  properties: StatFilter[],
+  item: ParsedItem,
+  anySide = false,
+): TradeRequest {
+  const empty = properties.find(isEmptyStat);
+  const others = properties.filter((stat) => stat !== empty);
+  const body = createTradeRequest(filters, others, item);
+  if (empty) body.query.stats.push(emptyQuery(empty, anySide));
+  return body;
+}
+
 /** How many modifiers the trade site takes together with these properties. */
 export function roomForMods(
   filters: ItemFilters,
   properties: StatFilter[],
   item: ParsedItem,
 ): { all: number; counted: number } {
-  const { required } = splitStats(properties);
-  const body = createTradeRequest(filters, required, item);
+  const body = requestWithout(filters, properties, item);
   makeRoom(body, Infinity);
   // a group costs 5, and 5 more when only some of its lines have to match
   const all = Math.floor((MAX_COMPLEXITY - complexityOf(body) - 5) / 5);
@@ -228,18 +249,24 @@ export function searchSteps(
   };
   const counted = mostImportant(mods, room.counted);
   const lowest = Math.ceil(counted.length / 2);
-  if (strict.matching <= lowest) return [strict];
-  return [strict, { stats: [...properties, ...counted], matching: lowest }];
+  const anySide = properties.some(isEmptyStat) || undefined;
+  if (strict.matching <= lowest) {
+    return anySide ? [strict, { ...strict, anySide }] : [strict];
+  }
+  return [
+    strict,
+    { stats: [...properties, ...counted], matching: lowest, anySide },
+  ];
 }
 
 export function createSimilarRequest(
   filters: ItemFilters,
   stats: StatFilter[],
   item: ParsedItem,
-  matching: number,
+  { matching, anySide }: Omit<SearchStep, "stats">,
 ) {
   const { required, similar } = splitStats(stats);
-  const body = createTradeRequest(filters, required, item);
+  const body = requestWithout(filters, required, item, anySide);
   if (similar.length && matching > 0) {
     const filters = similar.map((s) => tradeIdToQuery(s.tradeId[0], s));
     body.query.stats.push(

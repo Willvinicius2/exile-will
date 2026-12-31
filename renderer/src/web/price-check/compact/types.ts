@@ -1,4 +1,5 @@
 import type { StatFilter, StatFilterRoll } from "../filters/interfaces";
+import type { EmptyMods } from "./empty";
 import type { PricingResult } from "../trade/pathofexile-trade";
 
 export interface Row {
@@ -28,4 +29,6 @@ export interface ModChoice {
   firstMin?: StatFilterRoll["min"];
   /** energy shield, dps... always required when enabled */
   isProperty: boolean;
+  /** the line about the modifiers that the item could still have */
+  empty?: EmptyMods;
 }

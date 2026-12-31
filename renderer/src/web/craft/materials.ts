@@ -1,6 +1,6 @@
 import { canSpawn } from "./engine";
-import type { CraftItem, Generation, Rarity, Step } from "./engine";
-import type { EssenceMod } from "./data";
+import type { CraftItem, Generation, Pool, Rarity, Step } from "./engine";
+import type { CraftAugment, EssenceMod } from "./data";
 import { CURRENCIES, OMENS } from "./currencies";
 
 /**
@@ -11,6 +11,10 @@ import { CURRENCIES, OMENS } from "./currencies";
 
 export type TabId =
   | "currency"
+  | "runes"
+  | "uniqueRunes"
+  | "cores"
+  | "idols"
   | "essence"
   | "ritual"
   | "abyss"
@@ -22,15 +26,27 @@ export type TabId =
 
 export const TABS: Array<{ id: TabId; label: string }> = [
   { id: "currency", label: "Moedas" },
+  { id: "runes", label: "Runas" },
+  { id: "uniqueRunes", label: "Especiais" },
+  { id: "cores", label: "Núcleos" },
+  { id: "idols", label: "Ídolos" },
   { id: "essence", label: "Essências" },
   { id: "ritual", label: "Ritual" },
   { id: "abyss", label: "Abismo" },
   { id: "breach", label: "Brecha" },
-  { id: "conquerors", label: "Conquistadores" },
+  { id: "conquerors", label: "Conquista" },
   { id: "expedition", label: "Expedição" },
   { id: "delirium", label: "Delírio" },
   { id: "vaal", label: "Vaal" },
 ];
+
+/** What goes in a socket, with what it does on this kind of item. */
+export interface Augment
+  extends
+    Pick<CraftAugment, "limit" | "bound">,
+    Pick<CraftAugment["effects"][number], "en" | "pt" | "tag"> {
+  ref: string;
+}
 
 export type Action =
   | { do: "step"; step: Step }
@@ -48,7 +64,13 @@ export type Action =
   | { do: "catalyst"; tag: string; label: string }
   | { do: "vaal" }
   | { do: "architect" }
-  | { do: "sacrifice" };
+  | { do: "sacrifice" }
+  /** becomes a Unique or is destroyed */
+  | { do: "chance" }
+  | { do: "addSocket" }
+  | { do: "socket"; augment: Augment }
+  /** the next grade of each rune that has one */
+  | { do: "masterwork"; next: Record<string, Augment> };
 
 export interface Material {
   ref: string;
@@ -81,7 +103,6 @@ const has =
     tags.some((tag) => pool.tags.includes(tag));
 
 const isJewel = has("jewel");
-const isRadiusJewel = has("radius_jewel");
 const isWeapon = has("weapon", "wand", "staff", "sceptre");
 const isWeaponOrQuiver: Fits = (item) => isWeapon(item) || has("quiver")(item);
 const isArmour = has("armour");
@@ -141,6 +162,14 @@ const currency: Material[] = [
     group: "others",
     does: "Sorteia de novo os números dos modificadores, sem trocar nenhum",
     action: { do: "divine" },
+  },
+  {
+    ref: "Orb of Chance",
+    from: ["Normal"],
+    tab: "currency",
+    group: "others",
+    does: "Transforma o item normal em único ou destrói ele",
+    action: { do: "chance" },
   },
 ];
 
@@ -380,7 +409,7 @@ function essenceTab(ref: string): TabId {
 }
 
 /** "Greater Essence of the Body" and "Essence of the Body" stay together. */
-function essenceFamily(ref: string) {
+function familyOf(ref: string) {
   return ref.replace(/^(Lesser|Greater|Perfect) /, "");
 }
 
@@ -410,7 +439,7 @@ export function materialsFor(
         return {
           ref,
           tab,
-          group: tab === "essence" ? essenceFamily(ref) : tab,
+          group: tab === "essence" ? familyOf(ref) : tab,
           from: removes ? RARE : ["Magic"],
           does: removes
             ? "Tira 1 modificador aleatório e coloca este, sempre o mesmo"
@@ -418,7 +447,104 @@ export function materialsFor(
           action: { do: "essence", mods: options },
         };
       })
-      .sort((a, b) => essenceFamily(a.ref).localeCompare(essenceFamily(b.ref))),
+      .sort((a, b) => familyOf(a.ref).localeCompare(familyOf(b.ref))),
+  ];
+}
+
+const GRADES = ["Lesser ", "", "Greater ", "Perfect "];
+
+/** What fits in the sockets of this kind of item. */
+export function augmentsFor(
+  { class: itemClass }: Pool,
+  augments: Record<string, CraftAugment>,
+): Map<string, Augment & { kind: CraftAugment["kind"] }> {
+  const found = new Map<string, Augment & { kind: CraftAugment["kind"] }>();
+  for (const [ref, { effects, ...augment }] of Object.entries(augments)) {
+    const fits = effects.filter(({ classes }) => classes.includes(itemClass!));
+    if (!fits.length) continue;
+    found.set(ref, {
+      ...augment,
+      ref,
+      en: fits.map(({ en }) => en).join("\n"),
+      pt: fits.map(({ pt }) => pt).join("\n"),
+      tag: fits.find(({ tag }) => tag)?.tag,
+    });
+  }
+  return found;
+}
+
+const LIMITS: Record<NonNullable<Augment["limit"]>, string> = {
+  one: "Limite: 1 igual",
+  Ancient: "Limite: 1 Aprimoramento Antigo",
+  AldursLegacy: "Limite: 1 Legado de Aldur",
+};
+const MASTERWORK = "Masterwork Rune";
+/** Neither Sceptres nor jewellery take the orb. */
+const takesSockets: Fits = (item) =>
+  isMartialOrArmour(item) || isWandOrStaff(item);
+
+/** The runes, soul cores and idols, each with what it does on this item. */
+export function runesFor(
+  item: Pick<CraftItem, "pool">,
+  augments: Record<string, CraftAugment>,
+  textOf: (text: Pick<Augment, "en" | "pt">) => string = ({ pt }) => pt,
+): Material[] {
+  const all = augmentsFor(item.pool, augments);
+  if (!all.size) return [];
+  const isSceptre = has("sceptre")(item);
+  const tabOf = ({ kind, limit }: { kind: string } & Augment): TabId => {
+    if (kind === "Rune") return limit ? "uniqueRunes" : "runes";
+    return kind === "Idol" && isSceptre ? "idols" : "cores";
+  };
+
+  const next: Record<string, Augment> = {};
+  for (const { ref, kind } of all.values()) {
+    if (kind !== "Rune") continue;
+    const family = familyOf(ref);
+    const grade = GRADES.findIndex((word) => word + family === ref);
+    const better = all.get(GRADES[grade + 1] + family);
+    if (better) next[ref] = better;
+  }
+
+  return [
+    ...(takesSockets(item)
+      ? [
+          {
+            ref: "Artificer's Orb",
+            from: ANY,
+            tab: "runes" as const,
+            group: "sockets",
+            does: "Abre mais 1 engaste no item, até o máximo do tipo dele",
+            action: { do: "addSocket" as const },
+          },
+        ]
+      : []),
+    ...[...all.values()].map<Material>(({ kind, ...augment }) => {
+      const { ref, limit, bound } = augment;
+      const tab = tabOf({ kind, ...augment });
+      if (ref === MASTERWORK) {
+        return {
+          ref,
+          from: ANY,
+          tab,
+          group: "masterwork",
+          does: "Sobe 1 nível de uma runa que já está no item: menor, normal, maior e perfeita",
+          action: { do: "masterwork", next },
+        };
+      }
+      return {
+        ref,
+        from: ANY,
+        tab,
+        group: tab === "runes" ? familyOf(ref) : `${kind} ${limit ?? ""}`,
+        does: [
+          textOf(augment).replace(/\n/g, "; "),
+          ...(limit ? [LIMITS[limit]] : []),
+          ...(bound ? ["Fica presa: não dá para trocar depois"] : []),
+        ].join(". "),
+        action: { do: "socket", augment },
+      };
+    }),
   ];
 }
 
@@ -445,13 +571,10 @@ export const LORD_TAGS = Object.fromEntries(
 
 const ORB_NAMES: Record<string, string> = {
   "Exalted Orb": "Orbe Exaltado",
-  "Regal Orb": "Orbe Real",
   "Chaos Orb": "Orbe do Caos",
-  "Orb of Alchemy": "Orbe da Alquimia",
 };
 const OMEN_DOES: Array<[RegExp, (side: string) => string]> = [
   [/Exaltation$/, (side) => `só vem ${side}`],
-  [/Coronation$/, (side) => `só vem ${side}`],
   [/Erasure$/, (side) => `só tira ${side}`],
 ];
 
@@ -475,26 +598,6 @@ const ritual: BenchOmen[] = [
       about: Object.keys(change),
     };
   }),
-  ...SIDES.map<BenchOmen>(([name, fills, word]) => ({
-    ref: `Omen of ${name} Alchemy`,
-    tab: "ritual",
-    group: "Orb of Alchemy",
-    does: `No próximo Orbe da Alquimia, vem o máximo de ${word}s`,
-    works: isStep("Orb of Alchemy"),
-    with: ORB_NAMES["Orb of Alchemy"],
-    change: { fills },
-    about: ["fills"],
-  })),
-  ...["Exalted Orb", "Regal Orb"].map<BenchOmen>((orb) => ({
-    ref: `Omen of Homogenising ${orb === "Regal Orb" ? "Coronation" : "Exaltation"}`,
-    tab: "ritual",
-    group: orb,
-    does: `No próximo ${ORB_NAMES[orb]}, vem um modificador do mesmo tipo de algum que já está no item`,
-    works: isStep(orb),
-    with: ORB_NAMES[orb],
-    change: { sameType: true },
-    about: ["sameType"],
-  })),
   {
     ref: "Omen of Catalysing Exaltation",
     tab: "ritual",
@@ -513,15 +616,6 @@ const ritual: BenchOmen[] = [
     with: "Orbe da Anulação",
     about: ["annulled"],
   })),
-  {
-    ref: "Omen of Greater Annulment",
-    tab: "ritual",
-    group: "Orb of Annulment",
-    does: "No próximo Orbe da Anulação, tira 2 modificadores",
-    works: isAction("annul"),
-    with: "Orbe da Anulação",
-    about: ["annuls"],
-  },
   ...SIDES.map<BenchOmen>(([name, , word]) => ({
     ref: `Omen of ${name} Crystallisation`,
     tab: "ritual",
@@ -544,13 +638,31 @@ const ritual: BenchOmen[] = [
     about: ["divine"],
   },
   {
-    ref: "Omen of Corruption",
+    ref: "Omen of the Blessed",
     tab: "ritual",
-    group: "vaal",
-    does: "No próximo Orbe Vaal, alguma coisa sempre muda",
-    works: isAction("vaal"),
-    with: "Orbe Vaal",
-    about: ["vaal"],
+    group: "divine",
+    does: "No próximo Orbe Divino, só sorteia de novo o implícito do item",
+    works: isAction("divine"),
+    with: "Orbe Divino",
+    about: ["divine"],
+  },
+  {
+    ref: "Omen of Chance",
+    tab: "ritual",
+    group: "chance",
+    does: "O próximo Orbe da Chance não destrói o item",
+    works: isAction("chance"),
+    with: "Orbe da Chance",
+    about: ["chance"],
+  },
+  {
+    ref: "Omen of the Ancients",
+    tab: "ritual",
+    group: "chance",
+    does: "No próximo Orbe da Chance, vem sempre um único aleatório do mesmo tipo de item",
+    works: isAction("chance"),
+    with: "Orbe da Chance",
+    about: ["chance"],
   },
 ];
 
@@ -598,7 +710,7 @@ const abyss: BenchOmen[] = [
     does: "O próximo Orbe da Anulação só tira o modificador dessacrado",
     works: isAction("annul"),
     with: "Orbe da Anulação",
-    about: ["annulled", "annuls"],
+    about: ["annulled"],
   },
 ];
 
@@ -615,5 +727,3 @@ export function omensForItem(
       (!LORD_TAGS[omen.ref] || !(isArmour(item) || isJewel(item))),
   );
 }
-
-export { isRadiusJewel };

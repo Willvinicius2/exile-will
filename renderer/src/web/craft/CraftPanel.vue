@@ -67,6 +67,7 @@
               :value="worth.value.value"
               :before="worth.before.value"
               :wait="worth.wait.value"
+              :empty="emptyNow"
               :disabled="Boolean(bench.state.question)"
               :gamepad="gamepad"
               @search="worth.search()"
@@ -111,6 +112,7 @@ import BenchStash from "./BenchStash.vue";
 import BenchSteps from "./BenchSteps.vue";
 import BenchSuggestions from "./BenchSuggestions.vue";
 import BenchWorth from "./BenchWorth.vue";
+import type { Generation } from "./engine";
 import { useGamepad } from "./gamepad";
 import { useBench } from "./useBench";
 import { useItemValue } from "./value";
@@ -130,6 +132,17 @@ const { bench, problem, isLoading, sims } = useBench(
   props.config,
 );
 const worth = useItemValue(toRef(props, "item"), sims);
+const emptyNow = computed(() => {
+  const item = bench.value?.state.item;
+  if (!item || item.closed || item.rarity === "Normal") return null;
+  const free = (gen: Generation) =>
+    Math.max(
+      0,
+      item.max[gen] - item.mods.filter((mod) => mod.gen === gen).length,
+    );
+  const empty = { prefix: free("prefix"), suffix: free("suffix") };
+  return empty.prefix + empty.suffix ? empty : null;
+});
 const shownProblem = computed(() =>
   props.item ? problem.value : (props.errorText ?? "Item não reconhecido"),
 );

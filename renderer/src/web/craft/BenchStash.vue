@@ -52,11 +52,7 @@
           @dblclick="doubleClick(shownOf(slot))"
           @focus="gamepad && show(shownOf(slot))"
         >
-          <img
-            :src="iconOf(shownOf(slot).ref)"
-            :class="$style.icon"
-            draggable="false"
-          />
+          <material-icon :name="shownOf(slot).ref" :class="$style.icon" />
           <span v-if="slot.materials.length === 1" :class="$style.price"
             ><price-tag short :value="shownOf(slot).price"
           /></span>
@@ -130,7 +126,8 @@
 import { computed, reactive, shallowRef, watch } from "vue";
 import type { BenchMaterial, BenchState, BenchTab } from "./bench";
 import { arrange, Cell, COLUMNS, ROWS, Slot } from "./layout";
-import { gradeOf, iconOf, nameOf } from "./show";
+import { gradeOf, nameOf } from "./show";
+import MaterialIcon from "./MaterialIcon.vue";
 import PriceTag from "./PriceTag.vue";
 
 const props = defineProps<{
@@ -259,11 +256,11 @@ function tipPlace({ column, row }: Cell) {
 
 <style lang="postcss" module>
 .tabs {
-  @apply flex gap-1 px-1;
+  @apply flex flex-wrap gap-0.5;
 }
 
 .tab {
-  @apply flex flex-auto items-center justify-center gap-1 whitespace-nowrap px-2 py-2;
+  @apply flex flex-auto items-center justify-center gap-1 whitespace-nowrap px-1 py-2;
   border-radius: 0.75rem 0.75rem 0 0;
   color: #b7a5d8;
   background: rgba(168, 85, 247, 0.08);
@@ -330,7 +327,7 @@ function tipPlace({ column, row }: Cell) {
   border-color: rgba(168, 85, 247, 0.2);
   background: rgba(0, 0, 0, 0.3);
 
-  > img {
+  > .icon {
     filter: grayscale(1) brightness(0.55);
   }
 

@@ -1,5 +1,4 @@
 import { computed, ComputedRef, ref, Ref, shallowRef, watch } from "vue";
-import { AppConfig } from "@/web/Config";
 import { usePoeninja } from "@/web/background/Prices";
 import type { ParsedItem } from "@/parser";
 import { GOOD_TIERS, isUsuallyWanted, tierNumbers, toFamilies } from "./advice";
@@ -12,16 +11,26 @@ import type {
   BenchState,
   BenchStep,
 } from "./bench";
-import { CraftData, essencesOf, loadCraftData, weightsFor } from "./data";
-import { canSpawn, CraftMod, familyKey } from "./engine";
+import { ITEMS_ITERATOR } from "@/assets/data";
+import {
+  CraftData,
+  essencesOf,
+  isBorrowed,
+  loadCraftData,
+  weightsFor,
+} from "./data";
+import { canSpawn, CraftMod, familyKey, slotsOf } from "./engine";
 import { whyNot } from "./item";
 import {
+  augmentsFor,
   BenchOmen,
   materialsFor,
   Material,
   omensForItem,
+  runesFor,
   TABS,
 } from "./materials";
+import { nameOf, textOf } from "./show";
 import { toSim } from "./sim-item";
 import {
   answer,
@@ -36,6 +45,7 @@ import {
   timesOf,
   use,
   whyBlocked,
+  whyWaiting,
   withOmen,
   World,
 } from "./simulate";
@@ -51,6 +61,7 @@ const CLOSED: Record<NonNullable<Sim["closed"]>, string> = {
   corrupted: "Corrompido",
   sanctified: "Santificado",
   destroyed: "Destruído",
+  unique: "Virou único",
 };
 
 /** GGG doesn't tell these rules, so the player has to know it is a guess. */
@@ -60,6 +71,11 @@ function guessesOf({ action }: Material, on: BenchOmen[]): string[] {
   }
   if (action.do === "vaal") {
     return ["Conta estimada: cada resultado tem a mesma chance"];
+  }
+  if (action.do === "chance") {
+    return [
+      "O jogo não divulga a chance: aqui o único vem 1 vez em 100, e nem todo único vem deste orbe",
+    ];
   }
   return on.some((omen) => omen.about.includes("boost"))
     ? ["Conta estimada: cada 1% de qualidade dá 20% a mais de chance"]
@@ -127,16 +143,47 @@ export function useBench(
   const itemKind = computed(() => item.value?.category ?? "");
   const marked = computed(() => config.wanted[itemKind.value]);
 
-  const pool = computed(() => start.value?.sim.item.pool);
+  const pool = computed(() => start.value?.pool);
+  /** "Can roll … modifiers": tag of the modifiers -> name of the rune */
+  const runeOf = computed(
+    () =>
+      new Map(
+        data.value && pool.value
+          ? [...augmentsFor(pool.value, data.value.augments).values()].flatMap<
+              [string, string]
+            >(({ tag, ref }) => (tag ? [[tag, ref]] : []))
+          : [],
+      ),
+  );
+  const allTags = computed(() => [
+    ...runeOf.value.keys(),
+    ...(pool.value?.tags ?? []),
+  ]);
   const mods = computed(() =>
-    data.value && pool.value ? modsForPool(data.value.mods, pool.value) : [],
+    data.value && pool.value
+      ? modsForPool(data.value.mods, { ...pool.value, tags: allTags.value })
+      : [],
   );
   /** Everything the base can ever have, to number the tiers. */
   const tiers = computed(() => {
-    const tags = new Set(pool.value?.tags);
+    const tags = new Set(allTags.value);
     return tierNumbers(
       mods.value.filter((mod) => canSpawn(mod, pool.value!.domain, tags)),
     );
+  });
+  /** What an Orb of Chance can make of the item. */
+  const uniques = computed(() => {
+    const ofBase = new Set<string>();
+    const ofClass = new Set<string>();
+    if (data.value && item.value && pool.value) {
+      const { bases, pools } = data.value;
+      for (const { name, unique } of ITEMS_ITERATOR('": "UNIQUE"')) {
+        const base = unique?.base ?? "";
+        if (base === item.value.info.refName) ofBase.add(name);
+        if (pools[bases[base]]?.class === pool.value.class) ofClass.add(name);
+      }
+    }
+    return { ofBase: [...ofBase], ofClass: [...ofClass] };
   });
 
   function isStarred(mod: CraftMod) {
@@ -173,20 +220,28 @@ export function useBench(
     enchants: data.value!.enchants,
     weightOf: estimated.value ?? (() => 1),
     tierOf: (mod) => tiers.value.get(mod),
-    textOf: (mod) => (AppConfig().language === "pt" ? mod.pt : mod.en),
+    textOf,
     isWanted: (mod) =>
       isStarred(mod) &&
       (!onlyGoodTiers.value || (tiers.value.get(mod) ?? 1) <= GOOD_TIERS),
     random: Math.random,
+    uniques: uniques.value,
+    nameOf,
+    runeOf: runeOf.value,
   }));
 
   const materials = computed<Material[]>(() =>
     start.value
-      ? materialsFor(
-          start.value.sim.item,
-          essencesOf(data.value!, pool.value!),
-          mods.value,
-        )
+      ? [
+          ...materialsFor(
+            start.value.sim.item,
+            essencesOf(data.value!, pool.value!),
+            mods.value,
+          ),
+          ...(start.value.sim.sockets
+            ? runesFor(start.value.sim.item, data.value!.augments, textOf)
+            : []),
+        ]
       : [],
   );
   const omens = computed(() =>
@@ -266,14 +321,31 @@ export function useBench(
   }
 
   function showItem(sim: Sim): BenchItem {
-    const { rarity, itemLevel, maxPerSide } = sim.item;
+    const { rarity, itemLevel, mods } = sim.item;
     const { quality } = sim;
     return {
       rarity,
       itemLevel,
-      maxPerSide,
+      max: {
+        prefix: slotsOf(sim.item, rarity, mods, "prefix"),
+        suffix: slotsOf(sim.item, rarity, mods, "suffix"),
+      },
+      sockets: (sim.sockets?.augments ?? []).map((augment, i) =>
+        augment
+          ? {
+              id: augment.uid,
+              ref: augment.ref,
+              text: textOf(augment),
+              isBound: augment.bound,
+              isNew: sim.fresh.includes(augment.uid),
+            }
+          : { id: `free${i}` },
+      ),
       mods: sim.item.mods.map((mod) => showMod(sim, mod)),
-      implicits: [...start.value!.implicits, ...sim.enchants.map(enchantText)],
+      implicits: [
+        ...sim.implicits.map(modText),
+        ...sim.enchants.map(enchantText),
+      ],
       notes: [
         ...(quality
           ? [
@@ -291,7 +363,9 @@ export function useBench(
     if (pending?.kind === "pick") {
       return {
         kind: "pick",
-        title: "Clique no modificador do item que vai para a forja",
+        title: pending.isRune
+          ? "Clique na runa do item que vai ser trocada"
+          : "Clique no modificador do item que vai para a forja",
         ids: pending.ids,
       };
     }
@@ -311,7 +385,7 @@ export function useBench(
 
   /** Why turning the omen on would change nothing. */
   function whyOmenBlocked(sim: Sim, omen: BenchOmen): string | null {
-    if (sim.pending) return "Escolha primeiro o modificador";
+    if (sim.pending) return whyWaiting(sim.pending);
     if (omen.about.includes("boost") && !sim.quality?.tag) {
       return "Precisa de qualidade de catalisador no item";
     }
@@ -387,7 +461,11 @@ export function useBench(
       unpriced: history.length - known.length,
       note:
         (estimated.value
-          ? "Chance estimada, com os pesos do poe2db.tw. O jogo não divulga as chances reais."
+          ? `Chance estimada, com os pesos do poe2db.tw${
+              isBorrowed(data.value!, pool.value!)
+                ? " para itens parecidos com este"
+                : ""
+            }. O jogo não divulga as chances reais.`
           : "Chance simples: não há estimativa para este item, então todo modificador tem o mesmo peso.") +
         (unknown
           ? ` Não reconheci ${unknown} ${unknown > 1 ? "modificadores" : "modificador"} do item: a conta considera só o espaço que ocupa.`
@@ -432,6 +510,13 @@ export function useBench(
       warning = "Depois disso o item não aceita mais craft";
     } else if (material.action.do === "architect") {
       warning = "Metade das vezes o item é destruído";
+    } else if (material.action.do === "chance" && !on.length) {
+      warning = "Quase sempre o item é destruído";
+    } else if (
+      material.action.do === "socket" &&
+      material.action.augment.bound
+    ) {
+      warning = "Fica presa no item: não dá para trocar depois";
     } else if (losses.length && atRisk >= losses.length - 1e-9) {
       warning =
         losses.length > 1
@@ -464,6 +549,9 @@ export function useBench(
         })),
       loses: losses,
       others,
+      isCertain: ["socket", "masterwork", "addSocket"].includes(
+        material.action.do,
+      ),
     };
   }
 

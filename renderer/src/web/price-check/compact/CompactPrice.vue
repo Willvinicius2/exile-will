@@ -114,6 +114,7 @@ import {
 } from "./unidentified";
 import { Host } from "@/web/background/IPC";
 import { whyNot } from "@/web/craft/item";
+import { emptyLabel } from "./empty";
 import MarketPanel from "./MarketPanel.vue";
 import { panelRect, placeNextToMouse } from "./panel";
 import { isForSale, itemPreset, toDivine, waitForPrices } from "./market";
@@ -267,7 +268,7 @@ async function check(item: ParsedItem, id: number) {
       isExchange.value = false;
     }
     const { filters, stats } = itemPreset(item);
-    choices.value = modChoices(stats, shouldCompareMods(item));
+    choices.value = modChoices(stats, item);
     needed.value = firstMatching(
       enabledMods().length,
       props.showList ? "list" : "price",
@@ -592,14 +593,20 @@ async function searchTrade(
     return;
   }
   const names = possible.value.map((unique) => unique.name);
+  const hints = [
+    emptyPart() && props.showList
+      ? "Desligue os modificadores vazios para ver também os itens cheios"
+      : emptyPart().replace(/ · $/, ""),
+    widget.value.hotkeyLocked && !props.showList
+      ? `${widget.value.hotkeyLocked} abre a busca completa`
+      : "",
+  ];
   show({
     text: names.length ? "Nenhum sem identificar" : "Nenhum parecido à venda",
     updatedAt: Date.now(),
     detail: names.length
       ? `Pode ser ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`
-      : widget.value.hotkeyLocked && !props.showList
-        ? `${widget.value.hotkeyLocked} abre a busca completa`
-        : undefined,
+      : hints.filter(Boolean).join(" · ") || undefined,
   });
 }
 
@@ -642,8 +649,7 @@ async function searchOnce(
   opts: { known?: View | null; quiet?: boolean },
 ): Promise<Found | null> {
   const league = leagues.selectedId.value!;
-  const { filters, stats, matching } = step;
-  const request = createSimilarRequest(filters, stats, item, matching);
+  const request = createSimilarRequest(step.filters, step.stats, item, step);
   // the list is asked for to see what is for sale at this moment
   const fresh = Boolean(props.showList);
 
@@ -714,7 +720,13 @@ function describe(found: Found) {
       : filters.unidentified && !filters.unidentified.disabled
         ? "sem identificar · "
         : "";
-  return `${compared}${countOf(found)} à venda`;
+  return `${compared}${emptyPart()}${countOf(found)} à venda`;
+}
+
+/** What the listings have in common with the item besides the modifiers. */
+function emptyPart() {
+  const empty = choices.value.find((c) => c.enabled && c.empty)?.empty;
+  return empty ? `${emptyLabel(empty)} · ` : "";
 }
 
 /** Without exchange rates the listings can't be compared to each other. */

@@ -15,6 +15,7 @@ import {
   Material,
   materialsFor,
   omensForItem,
+  runesFor,
   BenchOmen,
 } from "@/web/craft/materials";
 import { readRolls, toSim } from "@/web/craft/sim-item";
@@ -52,8 +53,7 @@ beforeAll(async () => {
 
 function open(rawText: string) {
   const item = parseClipboard(rawText).unwrapOr(null)!;
-  const { sim } = toSim(item, data)!;
-  const { pool } = sim.item;
+  const { sim, pool } = toSim(item, data)!;
   const mods = modsForPool(data.mods, pool);
   const tags = new Set(pool.tags);
   const tiers = tierNumbers(
@@ -67,8 +67,12 @@ function open(rawText: string) {
     textOf: (mod) => mod.en,
     isWanted: (mod) => isUsuallyWanted(mod) && (tiers.get(mod) ?? 1) <= 3,
     random: seededRandom(),
+    uniques: { ofBase: ["Same base"], ofClass: ["Same base", "Other"] },
   };
-  const materials = materialsFor(sim.item, essencesOf(data, pool), mods);
+  const materials = [
+    ...materialsFor(sim.item, essencesOf(data, pool), mods),
+    ...(sim.sockets ? runesFor(sim.item, data.augments, ({ en }) => en) : []),
+  ];
   return { sim, world, materials, omens: omensForItem(sim.item, materials) };
 }
 type Opened = ReturnType<typeof open>;
@@ -78,13 +82,15 @@ const find = ({ materials }: Opened, name: string) =>
 const omensOf = ({ omens }: Opened, ...names: string[]) =>
   names.map((name) => omens.find(({ ref }) => ref === name)!);
 
-function isLegal({ item, closed }: Sim) {
+function isLegal({ item, closed, sockets }: Sim) {
   if (closed) return;
   for (const gen of ["prefix", "suffix"] as const) {
     expect(
       item.mods.filter((mod) => mod.gen === gen).length,
     ).toBeLessThanOrEqual(slotsOf(item, item.rarity, item.mods, gen));
   }
+  // Fire and Cold turned into Lightning are two of the same
+  if (sockets?.augments.some((each) => each?.ref.endsWith("of Aldur"))) return;
   const groups = item.mods.flatMap((mod) => mod.groups);
   expect(new Set(groups).size).toBe(groups.length);
 }
@@ -176,6 +182,8 @@ describe("craft simulation", () => {
     (_, { rawText }) => {
       const opened = open(rawText);
       for (const material of opened.materials) {
+        // nothing in the runes depends on luck
+        if (["runes", "uniqueRunes", "cores"].includes(material.tab)) continue;
         if (whyBlocked(opened.sim, material, [], opened.world)) continue;
         compare(opened, material);
       }
@@ -254,7 +262,8 @@ describe("craft simulation", () => {
     const { sim } = use(opened.sim, find(opened, "Vaal Orb"), [], opened.world);
     expect(sim.closed).toBe("corrupted");
     for (const material of opened.materials) {
-      if (["architect", "sacrifice"].includes(material.action.do)) continue;
+      const { do: what } = material.action;
+      if (["architect", "sacrifice", "socket"].includes(what)) continue;
       expect(whyBlocked(sim, material, [], opened.world)).toBeTruthy();
     }
   });
@@ -321,6 +330,7 @@ describe("craft simulation", () => {
     const names = before.tabs.flatMap((tab) => tab.materials);
     for (const { ref: name } of names) bench.value!.preview(name);
     expect(before.tabs.map(({ id }) => id)).toContain("abyss");
+    expect(before.tabs.map(({ id }) => id)).toContain("runes");
     bench.value!.use("Divine Orb");
     bench.value!.use("Chaos Orb");
     expect(bench.value!.state.history).toHaveLength(2);

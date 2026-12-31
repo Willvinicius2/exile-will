@@ -35,8 +35,8 @@
     <template v-else>
       <div ref="list" :class="ui.scroll">
         <div v-for="(step, i) in state.history" :key="i" :class="$style.step">
-          <img
-            :src="iconOf(step.ref)"
+          <material-icon
+            :name="step.ref"
             class="h-8 w-8 shrink-0 object-contain"
           />
           <div class="min-w-0 flex-1">
@@ -87,6 +87,7 @@
 import { nextTick, shallowRef, watch } from "vue";
 import type { BenchState } from "./bench";
 import { iconOf, nameOf } from "./show";
+import MaterialIcon from "./MaterialIcon.vue";
 import PriceTag from "./PriceTag.vue";
 import ui from "./bench.module.css";
 

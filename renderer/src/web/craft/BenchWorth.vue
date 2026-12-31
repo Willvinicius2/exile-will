@@ -58,6 +58,7 @@ import {
   usePoeninja,
 } from "@/web/background/Prices";
 import CurrencyIcon from "../price-check/compact/CurrencyIcon.vue";
+import { emptyLabel, EmptyMods } from "../price-check/compact/empty";
 import type { ItemValue } from "./value";
 import ui from "./bench.module.css";
 
@@ -67,6 +68,8 @@ const props = defineProps<{
   before?: ItemValue;
   /** seconds until the trade site takes another search */
   wait: number;
+  /** what the item could still have */
+  empty?: EmptyMods | null;
   disabled?: boolean;
   gamepad?: boolean;
 }>();
@@ -106,17 +109,21 @@ const detail = computed(() => {
   const { value, wait } = props;
   const before = priceOf(props.before);
   const parts: string[] = [];
+  // few words, the modifiers of the item are right below
   if (value.state === "ok") {
+    const room = props.empty ? ` e ${emptyLabel(props.empty)}` : "";
     parts.push(
-      `${value.count} parecidos à venda${value.isLoose ? ", com metade dos modificadores" : ""}`,
+      `${value.count} com ${value.isLoose ? "metade dos mods" : "mods parecidos"}${room}`,
     );
   } else if (wait) {
     parts.push("Limite de buscas do trade");
   } else if (value.text) {
     parts.push(value.text);
+  } else if (props.empty) {
+    parts.push(`Compara com itens com ${emptyLabel(props.empty)}`);
   }
   if (before) {
-    parts.push(`antes valia ~${rangeText(before)} ${SHORT[before.currency]}`);
+    parts.push(`antes ~${rangeText(before)} ${SHORT[before.currency]}`);
   }
   return parts.join(" · ");
 });
@@ -124,7 +131,7 @@ const detail = computed(() => {
 
 <style lang="postcss" module>
 .worth {
-  @apply mt-2 shrink-0 rounded-lg px-3 py-2;
+  @apply my-2 shrink-0 rounded-lg px-3 py-2;
   background: rgba(168, 85, 247, 0.12);
   border: 1px solid rgba(168, 85, 247, 0.35);
 }

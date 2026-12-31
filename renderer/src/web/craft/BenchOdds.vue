@@ -8,7 +8,10 @@
     <template v-else>
       <div :class="ui.card" class="shrink-0">
         <div class="flex items-center gap-3">
-          <img :src="iconOf(material.ref)" class="h-12 w-12 object-contain" />
+          <material-icon
+            :name="material.ref"
+            class="h-12 w-12 object-contain"
+          />
           <div class="min-w-0 flex-1">
             <div :class="$style.name">{{ nameOf(material.ref) }}</div>
             <price-tag :value="material.price" />
@@ -39,7 +42,9 @@
       </div>
 
       <div v-if="preview.others.length" :class="ui.card" class="mt-2 shrink-0">
-        <div :class="ui.heading">O que pode acontecer</div>
+        <div :class="ui.heading">
+          {{ preview.isCertain ? "O que faz" : "O que pode acontecer" }}
+        </div>
         <div
           v-for="other in preview.others"
           :key="other.text"
@@ -197,7 +202,8 @@
 import { computed, shallowRef } from "vue";
 import { GOOD_TIERS } from "./advice";
 import type { Bench, BenchMaterial, BenchPreview } from "./bench";
-import { iconOf, nameOf, percent, textOf } from "./show";
+import { nameOf, percent, textOf } from "./show";
+import MaterialIcon from "./MaterialIcon.vue";
 import PriceTag from "./PriceTag.vue";
 import ui from "./bench.module.css";
 

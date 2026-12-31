@@ -55,7 +55,7 @@ function searchFor(item: ReturnType<typeof simToItem>) {
     searchStatRange: 15,
   } as Parameters<typeof createPresets>[1]);
   const preset = presets.find((p) => p.id === active)!;
-  const enabled = modChoices(preset.stats, true).filter((c) => c.enabled);
+  const enabled = modChoices(preset.stats, item).filter((c) => c.enabled);
   const properties = enabled.filter((c) => c.isProperty).map((c) => c.stat);
   const mods = enabled.filter((c) => !c.isProperty).map((c) => c.stat);
   const steps = searchSteps(
@@ -68,7 +68,7 @@ function searchFor(item: ReturnType<typeof simToItem>) {
     mods,
     properties,
     requests: steps.map((step) =>
-      createSimilarRequest(preset.filters, step.stats, item, step.matching),
+      createSimilarRequest(preset.filters, step.stats, item, step),
     ),
   };
 }

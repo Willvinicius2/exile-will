@@ -1,12 +1,14 @@
 import { ModifierType } from "@/parser/modifiers";
 import { ItemCategory, ParsedItem } from "@/parser";
+import { itemIsModifiable } from "@/parser/ParsedItem";
+import { getMaxSockets } from "@/parser/Parser";
 import type { ParsedModifier } from "@/parser/advanced-mod-desc";
 import type { CraftData } from "./data";
-import type { Rarity } from "./engine";
+import type { Pool, Rarity } from "./engine";
 import { findMod, statShape, TAKES_A_SLOT } from "./item";
-import { QUALITY_TYPES } from "./materials";
-import { writeRolls } from "./simulate";
-import type { ModKind, Sim, SimMod } from "./simulate";
+import { augmentsFor, QUALITY_TYPES } from "./materials";
+import { withSockets } from "./simulate";
+import type { ModKind, Sim, SimAugment, SimMod } from "./simulate";
 
 const KINDS: Partial<Record<ModifierType, ModKind>> = {
   [ModifierType.Fractured]: "fractured",
@@ -64,9 +66,45 @@ function writeStats({ stats }: ParsedModifier): string {
     .join("\n");
 }
 
+/** The runes that the item already has. */
+function readSockets(
+  item: ParsedItem,
+  pool: Pool,
+  data: CraftData,
+): Sim["sockets"] {
+  const { augmentSockets } = item;
+  if (!augmentSockets) {
+    // a Normal item can have no line left for the parser to look at
+    const max = itemIsModifiable(item) && getMaxSockets(item);
+    return max ? { max, augments: [] } : undefined;
+  }
+  const known = augmentsFor(pool, data.augments);
+  const augments = augmentSockets.augments
+    // the others are the ones that the settings put in the empty sockets
+    .filter((augment) => augment?.existing)
+    .map<SimAugment>((augment, i) => {
+      const { refName, displayString, socketBound } = augment!;
+      return {
+        ...(known.get(refName) ?? {
+          ref: refName,
+          en: displayString,
+          pt: displayString,
+          bound: socketBound || undefined,
+        }),
+        uid: `rune-item${i}`,
+      };
+    });
+  const free = Math.max(0, augmentSockets.current - augments.length);
+  return {
+    max: Math.max(augmentSockets.normal, augmentSockets.current),
+    augments: [...augments, ...Array<null>(free).fill(null)],
+  };
+}
+
 export interface StartItem {
   sim: Sim;
-  implicits: string[];
+  /** without what the runes add to it */
+  pool: Pool;
   /** modifiers that are not in the data, so their group is a guess */
   unknown: number;
 }
@@ -98,7 +136,7 @@ export function toSim(item: ParsedItem, data: CraftData): StartItem | null {
   });
 
   const start: StartItem = {
-    implicits: [],
+    pool,
     unknown: 0,
     sim: {
       item: {
@@ -109,6 +147,7 @@ export function toSim(item: ParsedItem, data: CraftData): StartItem | null {
         mods: [],
       },
       enchants: [],
+      implicits: [],
       notes: [],
       fresh: [],
       nextUid: 0,
@@ -134,8 +173,7 @@ export function toSim(item: ParsedItem, data: CraftData): StartItem | null {
     const { type, generation, tier } = parsed.info;
     if (type === ModifierType.Implicit) {
       const text = texts.get(parsed) || writeStats(parsed);
-      const { template, rolls } = readRolls(text);
-      start.implicits.push(writeRolls(template, rolls));
+      sim.implicits.push(readRolls(text));
       continue;
     }
     if (type === ModifierType.Enchant && item.isCorrupted) {
@@ -165,12 +203,14 @@ export function toSim(item: ParsedItem, data: CraftData): StartItem | null {
       level: known?.level ?? 1,
       isFractured: type === ModifierType.Fractured,
       isDesecrated: KINDS[type] === "desecrated",
+      isCrafted: type === ModifierType.Crafted,
       kind: known?.domain === "conquerors" ? "bloodmark" : KINDS[type],
       source: known,
       tier: tier ?? undefined,
       ...readRolls(texts.get(parsed)!),
     });
   }
+  start.sim = withSockets(sim, readSockets(item, pool, data));
   return start;
 }
 

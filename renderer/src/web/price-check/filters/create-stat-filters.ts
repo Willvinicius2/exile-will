@@ -994,7 +994,7 @@ function itemBaseMaxModifiersOfType(
   }
   return base;
 }
-function itemMaxModifiersBySlot(
+export function itemMaxModifiersBySlot(
   item: ParsedItem,
   statsAndRolls: Array<{ statRef: string; roll?: StatFilterRoll }>,
 ) {
