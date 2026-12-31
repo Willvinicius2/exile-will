@@ -79,7 +79,9 @@ O idioma do Exile Play precisa ser o mesmo do jogo. No jogo, aperte **Shift + Es
 No jogo, aperte **Shift + Espaço** e clique na engrenagem.
 
 **Como atualizo?**
-Quando sai versão nova, ele baixa sozinho e mostra um botão verde **Atualizar** no alto da lista. Um clique instala e abre de novo. Se preferir, ela entra quando você fechar o programa. Para procurar na hora, aperte **Shift + Espaço**.
+Quando sai versão nova, ele baixa sozinho e mostra um botão verde **Atualizar** no alto da lista. Um clique instala e abre de novo. Se preferir, ela entra quando você fechar o programa.
+
+Para procurar na hora, clique com o botão direito no ícone do Exile Play, perto do relógio do Windows, e escolha **Procurar atualização**. Ele diz se você já tem a mais nova. Quando a versão nova termina de baixar, o mesmo lugar do menu vira **Atualizar para a (versão) agora**. Dentro do jogo, o mesmo fica em **Shift + Espaço**, engrenagem, **Sobre e atualização**.
 
 **Como desinstalo?**
 Em Configurações do Windows > Aplicativos > Exile Play.

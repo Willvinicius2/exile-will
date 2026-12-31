@@ -11,12 +11,16 @@ export class AppUpdater {
     { state: "update-available" }
   >["noDownloadReason"] = null;
 
+  /** For the menu of the tray, which has no window to get the events. */
+  public onChange: ((info: UpdateInfo) => void) | null = null;
+
   get info() {
     return this._info;
   }
 
   set info(info: UpdateInfo) {
     this._info = info;
+    this.onChange?.(info);
     this.server.sendEventTo("broadcast", {
       name: "MAIN->CLIENT::updater-state",
       payload: info,
@@ -30,7 +34,7 @@ export class AppUpdater {
       if (action === "check-for-update") {
         this.check();
       } else if (action === "update-and-restart") {
-        autoUpdater.quitAndInstall(false, true);
+        this.install();
       }
     });
 
@@ -71,6 +75,17 @@ export class AppUpdater {
       this._checkedAtStartup = true;
       this.check();
     }
+  }
+
+  /** @returns what was found, the download goes on by itself */
+  async checkNow(): Promise<UpdateInfo> {
+    await this.check();
+    return this.info;
+  }
+
+  /** Closes the app, installs what was downloaded and opens it again. */
+  install() {
+    autoUpdater.quitAndInstall(false, true);
   }
 
   private check = async () => {

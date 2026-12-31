@@ -14,11 +14,15 @@
       </div>
     </div>
     <div
-      class="w-72 min-w-min whitespace-nowrap rounded border border-gray-600 p-2"
+      class="w-96 min-w-min whitespace-nowrap rounded border border-gray-600 p-3 text-base"
     >
-      <p>{{ info.str1 }}</p>
+      <p class="font-bold">{{ info.str1 }}</p>
       <p>{{ info.str2 }}</p>
-      <button v-if="info.action" @click="info.action" class="btn mt-1 w-full">
+      <button
+        v-if="info.action"
+        @click="info.action"
+        class="btn mt-2 w-full py-2 text-base"
+      >
         {{ info.actionText }}
       </button>
     </div>
