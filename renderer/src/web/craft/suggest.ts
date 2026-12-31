@@ -149,18 +149,22 @@ export function suggest(
 
   const tip = finish(sim, materials, good, world);
   if (tip) shown.push(tip);
-  // different ways to go on, the best of each one
-  const tabs = new Set(options.map(({ material }) => material.tab));
-  const others = [...tabs]
-    .flatMap(
-      (tab) =>
-        top(
-          calm.filter(({ material }) => material.tab === tab),
-          score,
-        ) ?? [],
-    )
-    .sort((a, b) => score(b) - score(a));
-  for (const option of others) add(option);
+  // different ways to go on: the best of each tab, then of each kind
+  for (const kindOf of [
+    ({ material }: Option) => material.tab,
+    ({ material }: Option) => material.group,
+  ]) {
+    [...new Set(calm.map(kindOf))]
+      .flatMap(
+        (kind) =>
+          top(
+            calm.filter((option) => kindOf(option) === kind),
+            score,
+          ) ?? [],
+      )
+      .sort((a, b) => score(b) - score(a))
+      .forEach((option) => add(option));
+  }
   return shown;
 }
 
@@ -181,22 +185,22 @@ function explain(
   sim: Sim,
 ): string {
   const { action } = material;
-  let gain = `${percent(wanted)} de vir um que você quer`;
+  // the chance is already shown beside it
+  let gain = "Pode vir um que você quer";
   if (action.do === "essence" && wanted > 0.99) {
-    gain = `Sempre vem ${action.mods.map((mod) => world.textOf(mod))[0].replace(/\n/g, " e ")}`;
+    gain = `Sempre vem ${world.textOf(action.mods[0]).replace(/\n/g, " e ")}`;
   } else if (action.do === "upgrade") {
     gain = "Sobe a faixa de um que você quer";
   } else if (action.do === "bone") {
-    gain = `${percent(wanted)} de aparecer um que você quer entre os 3`;
+    gain = "Aparecem 3 e você escolhe 1";
   }
   if (action.do === "forgemark" || action.do === "bloodmark") {
     return `${gain}, e você escolhe qual sai`;
   }
+  if (!sim.item.mods.length) return gain;
   if (!losesAny) return `${gain}, sem tirar nada do item`;
   if (risk > 0) return `${gain}, mas ${percent(risk)} de perder um bom`;
-  return sim.item.mods.length > 0
-    ? `${gain}, e só pode sair um que você não quer`
-    : gain;
+  return `${gain}, e só pode sair um que você não quer`;
 }
 
 /** What to do with an item that is almost ready. */

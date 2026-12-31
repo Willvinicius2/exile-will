@@ -53,6 +53,19 @@ const CLOSED: Record<NonNullable<Sim["closed"]>, string> = {
   destroyed: "Destruído",
 };
 
+/** GGG doesn't tell these rules, so the player has to know it is a guess. */
+function guessesOf({ action }: Material, on: BenchOmen[]): string[] {
+  if (action.do === "bone") {
+    return ["Conta estimada: 2 das 3 opções são exclusivas do Abismo"];
+  }
+  if (action.do === "vaal") {
+    return ["Conta estimada: cada resultado tem a mesma chance"];
+  }
+  return on.some((omen) => omen.about.includes("boost"))
+    ? ["Conta estimada: cada 1% de qualidade dá 20% a mais de chance"]
+    : [];
+}
+
 /** Everything that the crafting bench needs, for the item of the player. */
 export function useBench(
   item: Ref<ParsedItem | null>,
@@ -383,7 +396,10 @@ export function useBench(
   function preview(name: string): BenchPreview | null {
     const now = moments.value.at(-1);
     if (!now) return null;
-    const { sim } = now;
+    const last = now.history.at(-1);
+    // while the player chooses, what could come is still on the screen
+    const isAsking = Boolean(now.sim.pending) && last?.ref === name;
+    const { sim } = isAsking ? moments.value.at(-2)! : now;
     const omen = omens.value.find((each) => each.ref === name);
     if (omen) {
       return {
@@ -397,10 +413,12 @@ export function useBench(
     }
     const material = materials.value.find((each) => each.ref === name);
     if (!material) return null;
-    const on = omensFor(material);
+    const on = isAsking
+      ? omens.value.filter((each) => last!.omens.includes(each.ref))
+      : omensFor(material);
     const { isWanted, textOf } = world.value;
-    const isBlocked = whyBlocked(sim, material, on, world.value) !== null;
-    const { outcomes, wanted, losses, others } = isBlocked
+    const blocked = whyBlocked(sim, material, on, world.value);
+    const { outcomes, wanted, losses, others } = blocked
       ? { outcomes: [], wanted: undefined, losses: [], others: [] }
       : forecast(sim, material, on, world.value);
     const price = priceOfUse(sim, material, on, priceOf);
@@ -427,6 +445,7 @@ export function useBench(
         material.does,
         ...on.map((each) => each.does),
         ...(times > 1 ? [`Gasta ${times}, contando 1% por uso`] : []),
+        ...guessesOf(material, on),
       ].join(". "),
       warning,
       wanted: outcomes.length ? wanted : undefined,
@@ -439,7 +458,7 @@ export function useBench(
           key: familyKey(mod),
           gen: mod.gen,
           text: textOf(mod),
-          why,
+          why: why ?? blocked ?? "Não vem neste item agora",
         })),
       loses: losses,
       others,

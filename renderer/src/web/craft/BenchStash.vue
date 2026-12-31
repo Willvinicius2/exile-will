@@ -220,7 +220,7 @@ function tipPlace({ column, row }: Cell) {
 }
 
 .tab {
-  @apply flex items-center gap-2 px-4 py-2;
+  @apply flex flex-auto items-center justify-center gap-1 whitespace-nowrap px-2 py-2;
   border-radius: 0.75rem 0.75rem 0 0;
   color: #b7a5d8;
   background: rgba(168, 85, 247, 0.08);

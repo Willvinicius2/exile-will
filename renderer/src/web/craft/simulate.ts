@@ -281,7 +281,7 @@ export function essenceMod(
   return (
     same.find((other) => other.en === mod.en) ?? {
       ...mod,
-      id: ref,
+      id: `${ref} ${mod.gen} ${mod.groups}`,
       domain,
       type: same[0]?.type ?? mod.groups[0],
       spawn: [],
@@ -1364,7 +1364,7 @@ export function impossible(
   omens: BenchOmen[],
   outcomes: Outcome[],
   world: World,
-): Array<{ mod: CraftMod; why: string }> {
+): Array<{ mod: CraftMod; why: string | null }> {
   const { action } = material;
   if (!["step", "bone", "forgemark"].includes(action.do)) return [];
   const { item } = sim;
@@ -1413,7 +1413,7 @@ export function impossible(
     if (isClosed && !canOpen) return `Não cabe mais ${NAME[best.gen]}`;
     if (step?.sameType) return "Não é do tipo dos que já estão no item";
     if (isClosed) return `O ${NAME[best.gen]} não abre espaço`;
-    return "Não vem neste item agora";
+    return null;
   };
   return [...families.values()].map((family) => ({
     mod: family.best,
