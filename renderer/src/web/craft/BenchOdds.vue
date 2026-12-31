@@ -119,6 +119,7 @@
                 </button>
                 <button
                   class="flex min-w-0 flex-1 items-start gap-2 text-left"
+                  data-gamepad-skip
                   :aria-expanded="opened === family.key"
                   @click="opened = opened === family.key ? null : family.key"
                 >

@@ -24,9 +24,10 @@
 
     <template v-else>
       <div :class="$style.columns">
-        <div class="flex min-h-0 flex-col gap-3">
+        <div class="flex min-h-0 flex-col gap-3" data-gamepad-zone>
           <bench-steps
             :state="bench.state"
+            :gamepad="gamepad"
             :class="$style.steps"
             @undo="bench.undo()"
             @reset="bench.reset()"
@@ -42,9 +43,12 @@
         <bench-stash
           :state="bench.state"
           :selected="selected"
+          :gamepad="gamepad"
+          data-gamepad-zone
           @select="selected = $event"
           @use="use"
           @toggle-omen="bench.toggleOmen($event)"
+          @grades="hasGrades = $event"
         >
           <bench-item-card
             :item="bench.state.item"
@@ -58,11 +62,19 @@
             @use="selected && use(selected)"
             @answer="bench.answer($event)"
             @toggle-omen="bench.toggleOmen($event)"
-          />
+          >
+            <bench-worth
+              :value="worth.value.value"
+              :first="worth.first.value"
+              :is-changed="bench.state.history.length > 0"
+              @refresh="worth.refresh()"
+            />
+          </bench-item-card>
         </bench-stash>
 
         <bench-odds
           :key="selected"
+          data-gamepad-zone
           :bench="bench"
           :material="material"
           :preview="preview"
@@ -72,8 +84,10 @@
       <footer :class="$style.footer">
         <i class="fas fa-info-circle" /> {{ bench.state.note }}
         <span v-if="gamepad" :class="$style.hints">
-          <span><b>A</b> escolher</span>
-          <span><b>X</b> usar</span>
+          <span><b>Analógico</b> andar pelos itens</span>
+          <span><b>A</b> usar</span>
+          <span><b>X</b> desfazer</span>
+          <span v-if="hasGrades"><b>Y</b> trocar o nível</span>
           <span><b>LB</b> <b>RB</b> trocar de aba</span>
           <span><b>B</b> fechar</span>
         </span>
@@ -93,8 +107,10 @@ import BenchOdds from "./BenchOdds.vue";
 import BenchStash from "./BenchStash.vue";
 import BenchSteps from "./BenchSteps.vue";
 import BenchSuggestions from "./BenchSuggestions.vue";
+import BenchWorth from "./BenchWorth.vue";
 import { useGamepad } from "./gamepad";
 import { useBench } from "./useBench";
+import { useItemValue } from "./value";
 import type { CraftWidget } from "./widget";
 import ui from "./bench.module.css";
 
@@ -106,9 +122,15 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
-const { bench, problem, isLoading } = useBench(
+const { bench, problem, isLoading, sim, startSim } = useBench(
   toRef(props, "item"),
   props.config,
+);
+const worth = useItemValue(
+  toRef(props, "item"),
+  sim,
+  startSim,
+  () => props.config.wmWants === "show",
 );
 const shownProblem = computed(() =>
   props.item ? problem.value : (props.errorText ?? "Item não reconhecido"),
@@ -154,11 +176,13 @@ function use(ref: string) {
 }
 
 const panelEl = shallowRef<HTMLElement>();
-const { focusFirst } = useGamepad(
-  panelEl,
-  () => props.gamepad === true,
-  () => selected.value && use(selected.value),
-);
+/** only the tabs with too many materials put the grades in one slot */
+const hasGrades = shallowRef(false);
+
+const { focusFirst } = useGamepad(panelEl, () => props.gamepad === true, {
+  use: () => selected.value && use(selected.value),
+  undo: () => bench.value?.undo(),
+});
 watch(
   () => [isReady.value && props.item, bench.value?.state.question],
   () => focusFirst(),

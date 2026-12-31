@@ -7,6 +7,7 @@
         :key="[suggestion.ref, ...suggestion.omens].join()"
         :class="$style.suggestion"
         :disabled="disabled"
+        data-gamepad-goes
         @click="emit('pick', suggestion)"
       >
         <span class="flex shrink-0 flex-col items-center">

@@ -20,6 +20,8 @@
       </span>
     </button>
 
+    <slot />
+
     <div v-if="item.closed" :class="$style.closed">
       <i class="fas fa-lock" /> {{ item.closed }}
     </div>
@@ -52,6 +54,7 @@
         v-if="question.canReroll"
         :class="ui.ghost"
         class="mt-2"
+        data-gamepad-answer
         @click="emit('answer', 'reroll')"
       >
         <i class="fas fa-dice" /> Sortear outras 3 opções

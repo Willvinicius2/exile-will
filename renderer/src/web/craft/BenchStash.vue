@@ -29,13 +29,15 @@
         :key="slot.materials[0].ref"
         :class="$style.holder"
         :style="placeOf(slot)"
+        data-gamepad-holder
         @mouseenter="hovered = slot"
         @mouseleave="hovered = null"
-        @focusin="hovered = slot"
+        @focusin="focusIn(slot)"
         @focusout="hovered = null"
       >
         <button
-          data-gamepad-slot
+          :data-gamepad-slot="shownOf(slot).kind"
+          :data-selected="shownOf(slot).ref === selected || undefined"
           :class="[
             $style.slot,
             {
@@ -48,6 +50,7 @@
           :aria-pressed="shownOf(slot).isOn ?? shownOf(slot).ref === selected"
           @click="click(shownOf(slot))"
           @dblclick="doubleClick(shownOf(slot))"
+          @focus="gamepad && show(shownOf(slot))"
         >
           <img
             :src="iconOf(shownOf(slot).ref)"
@@ -73,6 +76,8 @@
             v-for="material in slot.materials"
             :key="material.ref"
             :aria-label="nameOf(material.ref)"
+            :aria-pressed="material === shownOf(slot)"
+            data-gamepad-grade
             :class="[
               $style.gradePick,
               {
@@ -103,9 +108,15 @@
         <div v-else-if="shownOf(hovered).kind === 'omen'" :class="$style.how">
           {{
             shownOf(hovered).isOn
-              ? "Ligado. Clique para desligar."
-              : "Clique para ligar. Gasta junto com o próximo item que combinar."
+              ? `Ligado. ${gamepad ? "A desliga" : "Clique para desligar"}.`
+              : `${gamepad ? "A liga" : "Clique para ligar"}. Gasta junto com o próximo item que combinar.`
           }}
+        </div>
+        <div v-else-if="gamepad" :class="$style.how">
+          <b>A</b> usa no item.
+          <template v-if="hovered.materials.length > 1"
+            ><b>Y</b> troca o nível.</template
+          >
         </div>
         <div v-else :class="$style.how">
           Clique para ver as chances. Dois cliques usam.
@@ -122,9 +133,15 @@ import { arrange, Cell, COLUMNS, ROWS, Slot } from "./layout";
 import { gradeOf, iconOf, nameOf } from "./show";
 import PriceTag from "./PriceTag.vue";
 
-const props = defineProps<{ state: BenchState; selected?: string }>();
+const props = defineProps<{
+  state: BenchState;
+  selected?: string;
+  /** the controller shows the chances of a material by stopping on it */
+  gamepad?: boolean;
+}>();
 const emit = defineEmits<{
   (e: "select" | "use" | "toggle-omen", ref: string): void;
+  (e: "grades", isShared: boolean): void;
 }>();
 
 const tabId = shallowRef<string>();
@@ -134,6 +151,17 @@ const tab = computed<BenchTab | undefined>(
     props.state.tabs[0],
 );
 const layout = computed(() => arrange(tab.value?.materials ?? []));
+
+watch(
+  layout,
+  ({ slots }) => {
+    emit(
+      "grades",
+      slots.some(({ materials }) => materials.length > 1),
+    );
+  },
+  { immediate: true },
+);
 
 function armedIn({ materials }: BenchTab) {
   return materials.filter(({ isOn }) => isOn).length;
@@ -178,6 +206,12 @@ function plainGrade({ materials }: Slot) {
 function isLocked(material: BenchMaterial) {
   return Boolean(material.blocked ?? props.state.question);
 }
+/** An omen has nothing to show, it is turned on with a click. */
+function show(material: BenchMaterial) {
+  if (material.kind === "use" && material.ref !== props.selected) {
+    emit("select", material.ref);
+  }
+}
 function click(material: BenchMaterial) {
   if (material.kind === "use") emit("select", material.ref);
   else if (!isLocked(material) || material.isOn) {
@@ -189,6 +223,14 @@ function doubleClick(material: BenchMaterial) {
 }
 
 const hovered = shallowRef<Slot | null>(null);
+/**
+ * With the controller the panel on the right already describes the material,
+ * and the tip would stay over the item. An omen has no panel, so it keeps it.
+ */
+function focusIn(slot: Slot) {
+  const isShownAside = props.gamepad && shownOf(slot).kind === "use";
+  hovered.value = isShownAside ? null : slot;
+}
 watch(layout, ({ slots }) => {
   // the materials are new after each use, the mouse is still on the slot
   const before = hovered.value;

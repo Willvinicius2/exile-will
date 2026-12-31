@@ -21,7 +21,12 @@
 
     <div v-if="!state.history.length" :class="ui.muted">
       <p>Isto é uma simulação. Nada é gasto no jogo.</p>
-      <ol class="mt-2 list-inside list-decimal">
+      <ol v-if="gamepad" class="mt-2 list-inside list-decimal">
+        <li>Ande com o analógico pelos itens em volta do seu.</li>
+        <li>Veja à direita o que pode vir.</li>
+        <li>Aperte A para usar e veja o resultado.</li>
+      </ol>
+      <ol v-else class="mt-2 list-inside list-decimal">
         <li>Clique em um item em volta do seu.</li>
         <li>Veja à direita o que pode vir.</li>
         <li>Clique em Usar e veja o resultado.</li>
@@ -85,7 +90,7 @@ import { iconOf, nameOf } from "./show";
 import PriceTag from "./PriceTag.vue";
 import ui from "./bench.module.css";
 
-const props = defineProps<{ state: BenchState }>();
+const props = defineProps<{ state: BenchState; gamepad?: boolean }>();
 const emit = defineEmits<{ (e: "undo" | "reset"): void }>();
 
 const list = shallowRef<HTMLElement>();

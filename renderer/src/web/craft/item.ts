@@ -20,7 +20,8 @@ export function whyNot(item: ParsedItem): string | null {
   if (item.isMirrored) return "Item espelhado não pode ser modificado";
   if (item.isSanctified) return "Item santificado não pode ser modificado";
   if (item.isUnidentified) return "Identifique o item primeiro";
-  if (!item.info.craftable) return "Este item não é de craft";
+  // currency and gems have a category too, but no rarity
+  if (!item.info.craftable || !item.rarity) return "Este item não é de craft";
   return null;
 }
 
