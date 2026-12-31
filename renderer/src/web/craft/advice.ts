@@ -29,6 +29,7 @@ const USUALLY_WANTED = [
   /^IncreasedLife$/,
   /^(Fire|Cold|Lightning|Chaos)Resistance$/,
   /^AllResistances$/,
+  /^(Fire|Cold|Lightning)AndChaosDamageResistance$/,
   /^MovementVelocity$/,
   /^BaseSpirit$/,
   /^LocalIncreasedSpiritPercent$/,

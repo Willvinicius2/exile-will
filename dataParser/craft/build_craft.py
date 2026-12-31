@@ -21,6 +21,9 @@ ITEM_CLASSES = {
     "One Hand Axe", "Two Hand Axe", "One Hand Mace", "Two Hand Mace",
 }
 
+# only come from the bones of Abyss and from the Bloodvials, on any kind of item
+SPECIAL_DOMAINS = {"desecrated", "conquerors"}
+
 
 def plain(text: str) -> str:
     """[Tag|Shown] -> Shown, [Shown] -> Shown"""
@@ -47,21 +50,26 @@ def main(source: Path) -> None:
     print("item classes not in the game files:", ITEM_CLASSES - found_classes)
 
     pools = sorted({entry[1:] for entry in bases.values()})
-    out_mods = {}
+    out_mods, enchants = {}, {}
     for mod_id, mod in mods.items():
-        if mod["generation_type"] not in ("prefix", "suffix"):
+        gen = mod["generation_type"]
+        # the ones that the Orbs of Sacrifice give
+        if mod_id.startswith("CorruptionUpgrade"):
+            gen = "corrupted"
+        if gen not in ("prefix", "suffix", "corrupted") or not mod["text"]:
             continue
         spawn = [[s["tag"], s["weight"]] for s in mod["spawn_weights"]]
         reachable = any(
-            mod["domain"] == domain
-            and next((w for tag, w in spawn if tag in tags), 0) > 0
+            (mod["domain"] == domain or mod["domain"] in SPECIAL_DOMAINS)
+            and next((w for tag, w in spawn if tag in tags or tag == "breach_desecration"), 0) > 0
             for domain, tags in pools
         )
-        if not reachable or not mod["text"]:
+        if not reachable:
             continue
-        out_mods[mod_id] = {
+        out = enchants if gen == "corrupted" else out_mods
+        out[mod_id] = {
             "domain": mod["domain"],
-            "gen": mod["generation_type"],
+            **({} if gen == "corrupted" else {"gen": gen}),
             "type": mod["type"],
             "groups": mod["groups"],
             "level": mod["required_level"],
@@ -77,11 +85,12 @@ def main(source: Path) -> None:
         "pools": [{"domain": domain, "tags": tags} for domain, tags in pools],
         "bases": {name: pools.index(entry[1:]) for name, entry in sorted(bases.items())},
         "mods": out_mods,
+        "enchants": enchants,
     }
     OUT.write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
     )
-    print(len(bases), "bases,", len(out_mods), "mods,", OUT.stat().st_size // 1024, "KB")
+    print(len(bases), "bases,", len(out_mods), "mods,", len(enchants), "enchants,", OUT.stat().st_size // 1024, "KB")
 
 
 if __name__ == "__main__":

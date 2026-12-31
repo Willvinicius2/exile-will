@@ -106,7 +106,7 @@ def main(source: Path, folder: Path) -> None:
                 weights[mod_id][page] = int(row["DropChance"])
 
         found = defaultdict(list)
-        for row in [*view["essence"], *view["perfect_essence"]]:
+        for row in [*view["essence"], *view["perfect_essence"], *(view.get("liquid") or [])]:
             ref, text = text_of(row["Name"]), text_of(row["str"])
             if ref not in known:
                 lost["essence", ref] += 1
@@ -117,10 +117,13 @@ def main(source: Path, folder: Path) -> None:
             option = {
                 "gen": SIDES[row["ModGenerationTypeID"]],
                 "groups": row["ModFamilyList"],
+                "level": int(row["Level"]),
+                "tags": row["fossil_no"],
                 "en": text,
                 "pt": in_portuguese or text,
             }
-            if row["Removes"]:
+            # the liquid emotions always take a modifier away
+            if row.get("Removes", True):
                 option["removes"] = True
             if option not in found[ref]:
                 found[ref].append(option)

@@ -4,6 +4,8 @@ import type { CraftMod, Generation, Pool, WeightOf } from "./engine";
 export interface EssenceMod {
   gen: Generation;
   groups: string[];
+  level: number;
+  tags: string[];
   /** goes on a Rare item, in place of a random modifier */
   removes?: true;
   en: string;
@@ -19,6 +21,9 @@ export interface Estimates {
   essences: Record<string, Record<string, EssenceMod[]>>;
 }
 
+/** A corrupted enchantment, `CorruptionUpgrade…` are the improved ones. */
+export type CraftEnchant = Omit<CraftMod, "gen">;
+
 export interface CraftData {
   /** version of the game that the data comes from */
   game: string;
@@ -26,6 +31,7 @@ export interface CraftData {
   /** English name of the base -> index in `pools` */
   bases: Record<string, number>;
   mods: CraftMod[];
+  enchants: CraftEnchant[];
   estimates?: Estimates;
 }
 
@@ -40,13 +46,17 @@ async function readJson<T>(name: string): Promise<T> {
 export async function loadCraftData(): Promise<CraftData> {
   loading ??= Promise.all([
     readJson<
-      Omit<CraftData, "mods"> & { mods: Record<string, Omit<CraftMod, "id">> }
+      Omit<CraftData, "mods" | "enchants"> & {
+        mods: Record<string, Omit<CraftMod, "id">>;
+        enchants: Record<string, Omit<CraftEnchant, "id">>;
+      }
     >("craft.json"),
     // the screen still works without them
     readJson<Estimates>("craft-poe2db.json").catch(() => undefined),
   ]).then(([raw, estimates]) => ({
     ...raw,
     mods: Object.entries(raw.mods).map(([id, mod]) => ({ ...mod, id })),
+    enchants: Object.entries(raw.enchants).map(([id, mod]) => ({ ...mod, id })),
     estimates,
   }));
   try {

@@ -1,15 +1,10 @@
-import {
-  ItemCategory,
-  itemIsModifiable,
-  ItemRarity,
-  ParsedItem,
-} from "@/parser";
+import { ItemCategory, ItemRarity, ParsedItem } from "@/parser";
 import { ModifierType } from "@/parser/modifiers";
 import type { ParsedModifier } from "@/parser/advanced-mod-desc";
 import type { CraftItem, CraftMod, CurrentMod, Rarity } from "./engine";
 import type { CraftData } from "./data";
 
-const TAKES_A_SLOT = new Set([
+export const TAKES_A_SLOT = new Set([
   ModifierType.Explicit,
   ModifierType.Fractured,
   ModifierType.Crafted,
@@ -22,11 +17,10 @@ export function whyNot(item: ParsedItem): string | null {
   if (item.rarity === ItemRarity.Unique) {
     return "Item único não aceita modificador novo";
   }
-  if (item.isCorrupted) return "Item corrompido não pode mais ser modificado";
   if (item.isMirrored) return "Item espelhado não pode ser modificado";
   if (item.isSanctified) return "Item santificado não pode ser modificado";
   if (item.isUnidentified) return "Identifique o item primeiro";
-  if (!itemIsModifiable(item)) return "Este item não é de craft";
+  if (!item.info.craftable) return "Este item não é de craft";
   return null;
 }
 
@@ -53,7 +47,7 @@ function modShape(mod: CraftMod) {
 }
 
 /** Finds in the game data the modifier that is written on the item. */
-function findMod(
+export function findMod(
   parsed: ParsedModifier,
   candidates: CraftMod[],
 ): CraftMod | undefined {
