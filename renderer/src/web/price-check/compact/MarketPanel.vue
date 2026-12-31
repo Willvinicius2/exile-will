@@ -259,9 +259,13 @@
               +
             </button>
           </div>
-          <div v-else-if="countable > 1" class="mb-3" :class="$style.hint">
-            Com mais de {{ MAX_COUNTED }} marcados, o site só busca itens com
-            todos eles.
+          <div
+            v-else-if="countable > maxCompared"
+            class="mb-3"
+            :class="$style.hint"
+          >
+            O site compara até {{ maxCompared }} de uma vez. Entram os
+            {{ maxCompared }} que mais pesam no preço.
           </div>
           <button
             :class="$style.search"
@@ -301,7 +305,6 @@ import {
 import TooltipItem from "../trade/TooltipItem.vue";
 import { movePick, PickedLine, stepMin } from "./gamepad";
 import { timeAgo } from "./age";
-import { MAX_COUNTED } from "./estimate";
 import CurrencyIcon from "./CurrencyIcon.vue";
 import UpdateButton from "@/web/ui/UpdateButton.vue";
 import { APP_NAME } from "@/web/app";
@@ -330,6 +333,10 @@ const props = defineProps<{
   gamepad?: boolean;
   /** changes with every price check */
   checkCount: number;
+  /** how many modifiers the trade site takes in one search */
+  maxCompared: number;
+  /** the same for "at least X of them", which costs a little more */
+  maxCounted: number;
 }>();
 
 const emit = defineEmits<{
@@ -364,7 +371,7 @@ const countable = computed(
 
 /** The trade site refuses "at least" for more of them. */
 const canCount = computed(
-  () => countable.value > 1 && countable.value <= MAX_COUNTED,
+  () => countable.value > 1 && countable.value <= props.maxCounted,
 );
 
 function toggle(choice: ModChoice) {
@@ -380,10 +387,7 @@ function toggle(choice: ModChoice) {
 }
 
 function setNeeded(value: number) {
-  const least =
-    countable.value > MAX_COUNTED
-      ? countable.value
-      : Math.min(1, countable.value);
+  const least = canCount.value ? 1 : countable.value;
   emit("update:needed", Math.max(least, Math.min(value, countable.value)));
 }
 function changeNeeded(value: number) {
@@ -412,7 +416,7 @@ function setAnyValue(value: boolean) {
 }
 
 /** Gives time to change more than one, each search counts for the limit. */
-const SEARCH_AFTER_MS = 800;
+const SEARCH_AFTER_MS = 1400;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let wantedKey = "";
 function searchSoon() {
@@ -542,9 +546,11 @@ function modText(stat: StatFilter) {
     const value = stat.roll?.value ?? "#";
     return t(stat.tradeId[0], [value, value]);
   }
-  return stat.roll
+  const text = stat.roll
     ? stat.text.replace("#", String(stat.roll.value))
     : stat.text;
+  // the search leaves out the items that have it, like the cannons
+  return stat.not ? `Sem: ${text}` : text;
 }
 
 function openSite() {

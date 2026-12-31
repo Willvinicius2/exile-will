@@ -2,15 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTests } from "@specs/vitest.setup";
 import { init } from "@/assets/data";
 import { parseClipboard } from "@/parser";
-import { RareItem, RareWithImplicit } from "@specs/Parser/items";
+import {
+  ArmourHighValueRareItem,
+  HighDamageRareItem,
+  ItemAllTheModifierTypes,
+  NewExplicitTypeDefinitions,
+  RareItem,
+  RareWithImplicit,
+  WandRareItem,
+} from "@specs/Parser/items";
 import { createPresets } from "@/web/price-check/filters/create-presets";
 import { createTestCreateOptions } from "@specs/helper";
 import type { PricingResult } from "@/web/price-check/trade/pathofexile-trade";
 import {
+  complexityOf,
   createSimilarRequest,
-  MAX_COUNTED,
+  FIRST_COMPARED,
+  MAX_COMPLEXITY,
   modChoices,
   priceRange,
+  roomForMods,
   searchSteps,
   sellerPrices,
 } from "@/web/price-check/compact/estimate";
@@ -38,6 +49,8 @@ function ringChoices() {
   const item = parseClipboard(RareWithImplicit.rawText)._unsafeUnwrap();
   const { presets, active } = createPresets(item, {
     ...createTestCreateOptions(),
+    listingType: "securable",
+    collapseListings: "api",
     searchStatRange: 15,
   } as Parameters<typeof createPresets>[1]);
   const preset = presets.find((p) => p.id === active)!;
@@ -74,7 +87,7 @@ describe("compact price", () => {
     expect(choices.every((c) => !c.stat.disabled)).toBe(true);
     expect(
       choices.filter((c) => c.enabled && !c.isProperty).length,
-    ).toBeLessThanOrEqual(MAX_COUNTED);
+    ).toBeLessThanOrEqual(FIRST_COMPARED);
 
     const [first, second] = choices.filter((c) => !c.isProperty);
     first.stat.roll!.min = 7;
@@ -95,37 +108,154 @@ describe("compact price", () => {
     expect(JSON.stringify(query.filters)).toContain('"dps":{"min":');
   });
 
+  it("counts the cost of a search like the trade site does", () => {
+    // each of these was sent to the real site, which answers with the cost
+    type Request = Parameters<typeof complexityOf>[0];
+    const stat = { id: "explicit.stat_3299347043", value: { min: 10 } };
+    const lines = (count: number) => Array.from({ length: count }, () => stat);
+    const type = {
+      filters: { category: { option: "ring" }, rarity: { option: "x" } },
+    };
+    const request = (query: object) =>
+      ({ query: { status: { option: "securable" }, ...query } }) as Request;
+
+    const cost = (stats: object[], filters: object = { type_filters: type }) =>
+      complexityOf(request({ stats, filters }));
+    expect(cost([{ type: "and", filters: lines(1) }], {})).toBe(30);
+    expect(cost([{ type: "and", filters: lines(1) }])).toBe(45);
+    expect(cost([{ type: "and", filters: lines(6) }])).toBe(70);
+    expect(cost([{ type: "and", filters: lines(9) }])).toBe(85);
+    expect(cost([{ type: "count", filters: lines(4) }])).toBe(65);
+    expect(cost([{ type: "count", filters: lines(9) }])).toBe(90);
+    expect(
+      cost([
+        { type: "and", filters: [] },
+        { type: "and", filters: lines(1) },
+      ]),
+    ).toBe(50);
+    expect(
+      cost([
+        { type: "not", filters: lines(1) },
+        { type: "and", filters: lines(1) },
+      ]),
+    ).toBe(55);
+    expect(
+      cost([{ type: "and", filters: [stat, { ...stat, disabled: true }] }]),
+    ).toBe(45);
+
+    const and1 = [{ type: "and", filters: lines(1) }];
+    const flag = { option: "false" };
+    expect(
+      cost(and1, {
+        type_filters: type,
+        trade_filters: { filters: { collapse: { option: "true" } } },
+      }),
+    ).toBe(55);
+    expect(
+      cost(and1, {
+        type_filters: type,
+        misc_filters: {
+          filters: { corrupted: flag, mirrored: flag, sanctified: flag },
+        },
+      }),
+    ).toBe(65);
+    expect(
+      cost(and1, {
+        type_filters: type,
+        equipment_filters: {
+          filters: { rune_sockets: { min: 2 }, dps: {}, edps: {} },
+        },
+      }),
+    ).toBe(65);
+    expect(
+      complexityOf(
+        request({ type: "Anel de Safira", stats: and1, filters: { type } }),
+      ),
+    ).toBe(50);
+  });
+
   it("never asks for something that the trade site refuses", () => {
-    const { choices, preset, item } = ringChoices();
-    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
-    const many = [...mods, ...mods, ...mods]
-      .slice(0, 6)
-      .map((stat) => ({ ...stat }));
-    expect(many).toHaveLength(6);
-    for (let total = 1; total <= many.length; total += 1) {
-      const picked = many.slice(0, total);
-      for (let needed = 1; needed <= total; needed += 1) {
-        const steps = searchSteps([], picked, needed);
-        expect(steps.length).toBeLessThanOrEqual(2);
-        for (const { stats, matching } of steps) {
-          const { query } = createSimilarRequest(
-            preset.filters,
-            stats,
-            item,
-            matching,
-          );
-          for (const group of query.stats) {
-            if (group.type === "count" && group.value) {
-              expect(group.filters.length).toBeLessThanOrEqual(MAX_COUNTED);
-            }
+    const samples = [
+      RareWithImplicit,
+      NewExplicitTypeDefinitions,
+      ItemAllTheModifierTypes,
+      HighDamageRareItem,
+      ArmourHighValueRareItem,
+      WandRareItem,
+    ];
+    for (const sample of samples) {
+      const item = parseClipboard(sample.rawText)._unsafeUnwrap();
+      const { presets, active } = createPresets(item, {
+        ...createTestCreateOptions(),
+        listingType: "securable",
+        collapseListings: "api",
+        searchStatRange: 15,
+      } as Parameters<typeof createPresets>[1]);
+      const preset = presets.find((p) => p.id === active)!;
+      const choices = modChoices(preset.stats, true);
+      const properties = choices.filter((c) => c.isProperty).map((c) => c.stat);
+      const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+      // more than any item has
+      const many = [...mods, ...mods, ...mods, ...mods, ...mods]
+        .slice(0, 14)
+        .map((stat) => ({ ...stat }));
+      const room = roomForMods(preset.filters, properties, item);
+      expect(room.all).toBeGreaterThanOrEqual(6);
+      expect(room.counted).toBe(room.all - 1);
+
+      for (let total = 1; total <= many.length; total += 1) {
+        const picked = many.slice(0, total);
+        for (let needed = 1; needed <= total; needed += 1) {
+          const steps = searchSteps(properties, picked, needed, room);
+          expect(steps.length).toBeLessThanOrEqual(2);
+          for (const { stats, matching } of steps) {
+            const request = createSimilarRequest(
+              preset.filters,
+              stats,
+              item,
+              matching,
+            );
+            expect(complexityOf(request)).toBeLessThanOrEqual(MAX_COMPLEXITY);
+            expect(matching).toBeGreaterThan(0);
+            expect(request.query.filters.type_filters).toBeDefined();
           }
         }
       }
     }
-    // all of them at once is fine
-    const [all, looser] = searchSteps([], many, 6);
-    expect(all.matching).toBe(6);
-    expect(looser).toMatchObject({ matching: 3 });
+  });
+
+  it("keeps every filter while the search is cheap", () => {
+    const { choices, preset, item } = ringChoices();
+    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+    const [all, looser] = searchSteps([], mods.slice(0, 4), 4);
+    expect(all.matching).toBe(4);
+    expect(looser).toMatchObject({ matching: 2 });
+
+    const few = createSimilarRequest(preset.filters, mods.slice(0, 2), item, 2);
+    expect(few.query.filters.trade_filters?.filters.collapse).toBeDefined();
+    expect(few.query.filters.misc_filters?.filters.mirrored).toBeDefined();
+    // the empty group costs as much as a modifier
+    expect(few.query.stats.every((group) => group.filters.length)).toBe(true);
+
+    const six = [...mods, ...mods].slice(0, 6).map((stat) => ({ ...stat }));
+    const many = createSimilarRequest(preset.filters, six, item, 6);
+    expect(many.query.stats.at(-1)!.filters).toHaveLength(6);
+    expect(complexityOf(many)).toBeLessThanOrEqual(MAX_COMPLEXITY);
+  });
+
+  it("compares by the ones that matter when there is no room", () => {
+    const { choices } = ringChoices();
+    const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
+    const many = [...mods, ...mods].slice(0, 6).map((stat) => ({ ...stat }));
+    const [all, looser] = searchSteps([], many, 6, { all: 5, counted: 4 });
+    expect(all.stats).toHaveLength(5);
+    expect(all.matching).toBe(5);
+    expect(looser.stats).toHaveLength(4);
+    expect(looser.matching).toBe(2);
+
+    const [some] = searchSteps([], many, 5, { all: 5, counted: 4 });
+    expect(some.stats).toHaveLength(4);
+    expect(some.matching).toBe(4);
   });
 
   it("searches without a minimum", () => {

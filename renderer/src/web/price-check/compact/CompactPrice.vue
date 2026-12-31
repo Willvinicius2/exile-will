@@ -21,6 +21,8 @@
         :site-url="view.siteUrl"
         :has-buyout-filter="!isExchange"
         :check-count="checkCount"
+        :max-compared="room.all"
+        :max-counted="room.counted"
         :gamepad="fromGamepad"
         @search="searchAgain()"
         @refresh="searchAgain($event)"
@@ -84,12 +86,7 @@ import {
 import { useLeagues } from "@/web/background/Leagues";
 import type { PriceCheckWidget } from "@/web/overlay/interfaces";
 import type { ItemFilters } from "../filters/interfaces";
-import { createPresets } from "../filters/create-presets";
-import {
-  getCurrencyDetailsId,
-  getDetailsId,
-  isValuableBasetype,
-} from "../trends/getDetailsId";
+import { getDetailsId, isValuableBasetype } from "../trends/getDetailsId";
 import {
   PricingResult,
   requestResults,
@@ -104,6 +101,7 @@ import {
   firstMatching,
   modChoices,
   priceRange,
+  roomForMods,
   SearchStep,
   searchSteps,
   sellerPrices,
@@ -118,7 +116,7 @@ import { Host } from "@/web/background/IPC";
 import { whyNot } from "@/web/craft/item";
 import MarketPanel from "./MarketPanel.vue";
 import { panelRect, placeNextToMouse } from "./panel";
-import { currencyTag } from "./currency";
+import { isForSale, itemPreset, toDivine, waitForPrices } from "./market";
 import CurrencyIcon from "./CurrencyIcon.vue";
 import { ModChoice, Row } from "./types";
 
@@ -130,6 +128,8 @@ interface View {
   text?: string;
   detail?: string;
   rows?: Row[];
+  /** shown in place of the listings when there are none to show */
+  note?: string;
   siteUrl?: string;
   /** when the trade site answered */
   updatedAt?: number;
@@ -151,7 +151,6 @@ const emit = defineEmits<{ (e: "close"): void }>();
 /** The trade site sends the details of 10 listings at a time. */
 const PAGE = 10;
 const LIST_ROWS = 20;
-const PRICES_TIMEOUT_MS = 6000;
 /** Short waits are done here, longer ones are left to the player. */
 const MAX_WAIT_S = 8;
 /** The list has a countdown, so it can wait for the whole minute. */
@@ -167,6 +166,9 @@ const choices = ref<ModChoice[]>([]);
 const needed = shallowRef(0);
 const buyoutOnly = shallowRef(true);
 const isExchange = shallowRef(false);
+const NO_LIMIT = { all: Infinity, counted: Infinity };
+/** How many modifiers the trade site takes in one search of this item. */
+const room = shallowRef(NO_LIMIT);
 interface Found {
   id: string;
   ids: string[];
@@ -205,6 +207,7 @@ watch(
     checkId += 1;
     checkCount.value += 1;
     choices.value = [];
+    room.value = NO_LIMIT;
     searching.value = false;
     isRefreshing = false;
     exact.value = null;
@@ -246,7 +249,8 @@ async function check(item: ParsedItem, id: number) {
       return;
     }
     // listings have their own price, so they never wait for the averages
-    const needsAverages = !props.showList && !shouldCompareMods(item);
+    const needsAverages =
+      isExchange.value || (!props.showList && !shouldCompareMods(item));
     const averages = waitForPrices();
     if (needsAverages) await averages;
     if (!isCurrent()) return;
@@ -361,14 +365,6 @@ function withKnown(known: View | null, problem: View): View {
   return known?.price ? { ...known, detail: problem.text } : problem;
 }
 
-async function waitForPrices() {
-  poeninja.queuePricesFetch();
-  const deadline = Date.now() + PRICES_TIMEOUT_MS;
-  while (!poeninja.xchgRate.value && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
 /** Currency, uniques, gems etc. have one price for every copy of the item. */
 function knownPrice(item: ParsedItem): View | null {
   if (isValuableBasetype(item) || !poeninja.xchgRate.value) return null;
@@ -420,6 +416,31 @@ function listPossible(item: ParsedItem) {
     .sort((a, b) => b.value - a.value);
 }
 
+/**
+ * Since the game got to 1.0 the exchange of the trade site answers only to
+ * who is logged in. Asking again would be an error on every currency.
+ */
+let exchangeNeedsLogin = false;
+
+/** The average of the market is all there is to show without the exchange. */
+function averageView(item: ParsedItem): View {
+  const known = knownPrice(item);
+  const query = getDetailsId(item);
+  const entry = query && poeninja.findPriceByQuery(query);
+  const change = Math.round((entry && entry.sparkline?.totalChange) || 0);
+  const trend = !change
+    ? "média do mercado"
+    : `média do mercado · ${change > 0 ? "subiu" : "caiu"} ${Math.abs(change)}% em 7 dias`;
+  return {
+    ...(known ?? { text: "Sem média de preço" }),
+    detail: [known?.detail, known ? trend : undefined]
+      .filter(Boolean)
+      .join(" · "),
+    rows: [],
+    note: "O site oficial só lista a troca de moedas para quem entra na conta. O valor acima é a média do que está sendo trocado no jogo.",
+  };
+}
+
 /** Stackable items are sold on the exchange, not in the item search. */
 async function listExchange(
   item: ParsedItem,
@@ -427,6 +448,10 @@ async function listExchange(
   show: (value: View) => void,
   opts: { quiet?: boolean },
 ) {
+  if (exchangeNeedsLogin) {
+    show(averageView(item));
+    return;
+  }
   const { filters } = itemPreset(item);
   filters.trade.listingType = "online";
   if (filters.stackSize) filters.stackSize.disabled = true;
@@ -434,16 +459,24 @@ async function listExchange(
   const have = ["divine", "exalted", "chaos"].filter(
     (tag) => tag !== tradeTag(item),
   );
-  const found = await waitForTurn(
-    async () =>
-      await execBulkSearch(item, filters, have, {
-        accountName: AppConfig().accountName,
-        fresh: true,
-      }),
-    isCurrent,
-    show,
-    opts,
-  );
+  let found: Awaited<ReturnType<typeof execBulkSearch>> | null;
+  try {
+    found = await waitForTurn(
+      async () =>
+        await execBulkSearch(item, filters, have, {
+          accountName: AppConfig().accountName,
+          fresh: true,
+        }),
+      isCurrent,
+      show,
+      opts,
+    );
+  } catch (e) {
+    if (!/unauthori[sz]ed|forbidden/i.test((e as Error).message)) throw e;
+    exchangeNeedsLogin = true;
+    show(averageView(item));
+    return;
+  }
   if (!found || !isCurrent()) return;
   const rows = found
     .flatMap((group) =>
@@ -474,20 +507,6 @@ async function listExchange(
   });
 }
 
-function itemPreset(item: ParsedItem) {
-  const { presets, active } = createPresets(item, {
-    league: leagues.selectedId.value!,
-    collapseListings: "api",
-    activateStockFilter: false,
-    searchStatRange: Math.max(15, widget.value.searchStatRange),
-    useEn: AppConfig().preferredTradeSite === "www",
-    currency: null,
-    listingType: widget.value.listingType,
-    defaultAllSelected: false,
-  });
-  return presets.find((p) => p.id === active)!;
-}
-
 async function searchTrade(
   item: ParsedItem,
   known: View | null,
@@ -498,6 +517,7 @@ async function searchTrade(
   const enabled = choices.value.filter((c) => c.enabled);
   const properties = enabled.filter((c) => c.isProperty).map((c) => c.stat);
   const mods = enabledMods().map((c) => c.stat);
+  room.value = roomForMods(variants![0], properties, item);
   const steps: Step[] =
     variants!.length > 1
       ? variants!.map((filters) => ({
@@ -505,15 +525,29 @@ async function searchTrade(
           stats: [...properties, ...mods],
           matching: needed.value,
         }))
-      : searchSteps(properties, mods, needed.value).map((step) => ({
+      : searchSteps(properties, mods, needed.value, room.value).map((step) => ({
           ...step,
           filters: variants![0],
         }));
 
-  const first = await searchOnce(item, steps[0], isCurrent, show, {
-    known,
-    ...opts,
-  });
+  let first: Found | null;
+  try {
+    first = await searchOnce(item, steps[0], isCurrent, show, {
+      known,
+      ...opts,
+    });
+  } catch (e) {
+    // the trade site may count in another way after a patch of the game
+    const fewer = Math.ceil(mods.length / 2);
+    if (!isTooComplex((e as Error).message) || mods.length < 2) throw e;
+    room.value = { all: fewer, counted: fewer - 1 };
+    const [step] = searchSteps(properties, mods, mods.length, room.value);
+    steps.splice(0, steps.length, { ...step, filters: steps[0].filters });
+    first = await searchOnce(item, steps[0], isCurrent, show, {
+      known,
+      ...opts,
+    });
+  }
   if (!isCurrent()) return;
   if (opts.quiet) {
     // another search every time would use up the limit of the trade site
@@ -664,10 +698,12 @@ const countOf = ({ total, inexact }: Found) => `${total}${inexact ? "+" : ""}`;
 
 function describe(found: Found) {
   const { matching, filters, stats } = found.step;
-  const mods = enabledMods().filter((c) => stats.includes(c.stat)).length;
+  const wanted = enabledMods();
+  const mods = wanted.filter((c) => stats.includes(c.stat)).length;
+  const limit = mods < wanted.length ? " (o site não compara mais)" : "";
   const compared =
     checked.value && shouldCompareMods(checked.value) && mods
-      ? `${matching} de ${mods} mods · `
+      ? `${matching} de ${mods} mods${limit} · `
       : filters.unidentified && !filters.unidentified.disabled
         ? "sem identificar · "
         : "";
@@ -718,10 +754,6 @@ watch(
   },
 );
 
-function isForSale(listing: PricingResult) {
-  return !listing.gone && listing.priceAmount > 0;
-}
-
 /** Only when the same search is repeated, otherwise everything is new. */
 function markNew(rows: Row[], isRepeated?: boolean): Row[] {
   if (!isRepeated) seenIds = new Set();
@@ -745,13 +777,6 @@ function toRow(listing: PricingResult): Row {
   };
 }
 
-function toDivine(currency: string, amount: number): number | undefined {
-  const value = poeninja.findPriceByQuery(
-    getCurrencyDetailsId(currencyTag(currency)),
-  );
-  return value ? value.primaryValue * amount : undefined;
-}
-
 function secondsToWait(error: Error): number {
   return Number(/Retry after (\d+)/.exec(error.message)?.[1] ?? 0);
 }
@@ -765,14 +790,18 @@ function errorView(message: string): View {
       detail: "O trade oficial ainda não conhece este item",
     };
   }
-  // the same word in most of the languages of the site
-  if (/comple[xj]/i.test(message)) {
+  if (isTooComplex(message)) {
     return {
       text: "Atributos demais",
       detail: "O site não aceita tantos de uma vez. Desmarque um.",
     };
   }
   return { text: "Erro no trade", detail: message.slice(0, 60) };
+}
+
+/** The same word in most of the languages of the site. */
+function isTooComplex(message: string) {
+  return /comple[xj]/i.test(message);
 }
 
 function waitView(seconds: number): View {
@@ -843,8 +872,8 @@ const panelStyle = computed(() => {
 });
 
 const emptyText = computed(() => {
-  const { text, detail } = view.value;
-  return [text ?? "Nenhum anúncio", detail].filter(Boolean).join(". ");
+  const { text, detail, note } = view.value;
+  return note ?? [text ?? "Nenhum anúncio", detail].filter(Boolean).join(". ");
 });
 
 const canCraft = computed(

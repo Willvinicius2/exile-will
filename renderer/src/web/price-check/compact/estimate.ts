@@ -15,11 +15,13 @@ import type { ModChoice } from "./types";
 
 /** With fewer than this the list goes on with the less similar ones. */
 export const ENOUGH_LISTINGS = 10;
+/** How many modifiers are compared before the player chooses. */
+export const FIRST_COMPARED = 4;
 /**
- * Without a login the trade site refuses "at least X of Y" for more modifiers
- * than this, whatever the X. Asking for all of them has no such limit.
+ * Without a login the trade site refuses a search that costs more than this.
+ * Measured on the real site on 31 Dec 2026: 100 is answered and 105 is not.
  */
-export const MAX_COUNTED = 4;
+export const MAX_COMPLEXITY = 100;
 /**
  * Item properties worth searching by. Everything else (aps, crit, block...)
  * is already implied by these or by the modifiers.
@@ -46,11 +48,15 @@ function importance({ statRef }: StatFilter) {
   return USEFUL_STAT.test(statRef) ? 1 : 0;
 }
 
-/** The ones to compare by when the trade site doesn't take them all. */
-export function mostImportant(stats: StatFilter[]): StatFilter[] {
+/** The ones to compare by when there is no room for all of them. */
+export function mostImportant(
+  stats: StatFilter[],
+  count = FIRST_COMPARED,
+): StatFilter[] {
+  if (stats.length <= count) return stats;
   const best = [...stats]
     .sort((a, b) => importance(b) - importance(a))
-    .slice(0, MAX_COUNTED);
+    .slice(0, Math.max(0, count));
   return stats.filter((stat) => best.includes(stat));
 }
 
@@ -94,7 +100,7 @@ export function modChoices(
   });
   if (compareMods) {
     const mods = choices.filter((c) => !c.isProperty).map((c) => c.stat);
-    const best = mostImportant(mods);
+    const best = mostImportant(mods, FIRST_COMPARED);
     for (const choice of choices) {
       choice.enabled = choice.isProperty || best.includes(choice.stat);
     }
@@ -112,26 +118,118 @@ export interface SearchStep {
   matching: number;
 }
 
+type TradeRequest = ReturnType<typeof createTradeRequest>;
+
+/**
+ * What the trade site charges for a search. Worked out from its answers:
+ * 20 for any search, 5 for the name and 5 for the base type, 5 for each group
+ * of filters or of modifiers and 5 for each line in it, and 5 more for a group
+ * of "at least X of them". The values and the kind of listing cost nothing.
+ */
+export function complexityOf({ query }: TradeRequest): number {
+  let total = 20 + (query.name ? 5 : 0) + (query.type ? 5 : 0);
+  for (const group of Object.values(query.filters)) {
+    total += 5 + 5 * Object.keys(group.filters).length;
+  }
+  for (const group of query.stats) {
+    const lines = group.filters.filter((filter) => !filter.disabled).length;
+    total += 5 + (group.type === "count" ? 5 : 0) + 5 * lines;
+  }
+  return total;
+}
+
+/**
+ * What only narrows the search a little, the least missed one first.
+ * "not" stands for the modifiers that the item must not have.
+ */
+const OPTIONAL: Array<[group: string, filter: string] | "not"> = [
+  ["misc_filters", "sanctified"],
+  ["misc_filters", "mirrored"],
+  ["equipment_filters", "rune_sockets"],
+  ["trade_filters", "collapse"],
+  "not",
+  ["misc_filters", "fractured_item"],
+  ["misc_filters", "corrupted"],
+  ["misc_filters", "twice_corrupted"],
+  ["type_filters", "quality"],
+  ["type_filters", "ilvl"],
+  ["req_filters", "lvl"],
+];
+
+type FilterGroups = Record<string, { filters: Record<string, unknown> }>;
+
+/** A group of filters with nothing in it would still cost 5. */
+function withoutFilter(groups: FilterGroups, groupId: string, id: string) {
+  const left = Object.entries(groups).map(([name, group]) => {
+    if (name !== groupId) return [name, group] as const;
+    const filters = Object.entries(group.filters).filter(([key]) => key !== id);
+    return [name, { ...group, filters: Object.fromEntries(filters) }] as const;
+  });
+  return Object.fromEntries(
+    left.filter(([, group]) => Object.keys(group.filters).length),
+  );
+}
+
+/**
+ * Lets go of what matters less until the trade site takes the search.
+ * @param extra what is going to be added to the search after this
+ * @returns false when it is still too much
+ */
+function makeRoom(body: TradeRequest, extra = 0): boolean {
+  const { query } = body;
+  const fits = () => complexityOf(body) + extra <= MAX_COMPLEXITY;
+
+  // the same items are found with or without these
+  query.stats = query.stats.filter(
+    (group) => !group.disabled && group.filters.some((f) => !f.disabled),
+  );
+
+  for (const optional of OPTIONAL) {
+    if (fits()) break;
+    if (optional === "not") {
+      query.stats = query.stats.filter((group) => group.type !== "not");
+    } else {
+      query.filters = withoutFilter(query.filters, ...optional);
+    }
+  }
+  return fits();
+}
+
+/** How many modifiers the trade site takes together with these properties. */
+export function roomForMods(
+  filters: ItemFilters,
+  properties: StatFilter[],
+  item: ParsedItem,
+): { all: number; counted: number } {
+  const { required } = splitStats(properties);
+  const body = createTradeRequest(filters, required, item);
+  makeRoom(body, Infinity);
+  // a group costs 5, and 5 more when only some of its lines have to match
+  const all = Math.floor((MAX_COMPLEXITY - complexityOf(body) - 5) / 5);
+  return { all: Math.max(0, all), counted: Math.max(0, all - 1) };
+}
+
 /**
  * First strict and then loose. Never more than two: the trade site allows 30
  * searches per 5 minutes, and each one is another wait for the player.
+ * @param room how many modifiers fit in one search
  */
 export function searchSteps(
   properties: StatFilter[],
   mods: StatFilter[],
   needed: number,
+  room = { all: Infinity, counted: Infinity },
 ): SearchStep[] {
-  if (mods.length > MAX_COUNTED) {
-    const best = mostImportant(mods);
-    return [
-      { stats: [...properties, ...mods], matching: mods.length },
-      { stats: [...properties, ...best], matching: MAX_COUNTED - 1 },
-    ];
-  }
-  const stats = [...properties, ...mods];
-  const strict = { stats, matching: needed };
-  const lowest = Math.ceil(mods.length / 2);
-  return needed > lowest ? [strict, { stats, matching: lowest }] : [strict];
+  const wantsAll = needed >= mods.length;
+  const compared = mostImportant(mods, wantsAll ? room.all : room.counted);
+  const strict = {
+    stats: [...properties, ...compared],
+    matching: wantsAll ? compared.length : Math.min(needed, compared.length),
+  };
+  const counted = mostImportant(mods, room.counted);
+  const lowest = Math.ceil(counted.length / 2);
+  if (strict.matching <= lowest) return [strict];
+  return [strict, { stats: [...properties, ...counted], matching: lowest }];
 }
 
 export function createSimilarRequest(
@@ -150,6 +248,7 @@ export function createSimilarRequest(
         : { type: "count", value: { min: matching }, filters },
     );
   }
+  makeRoom(body);
   return body;
 }
 
