@@ -34,6 +34,7 @@ export interface ShortcutAction {
     | {
         type: "trigger-event";
         target: string;
+        focusOverlay?: boolean;
       }
     | {
         type: "stash-search";
@@ -141,6 +142,8 @@ type IpcTrackArea = Event<
     holdKey: string;
     /** the mouse can go in without the hold key */
     openArea?: boolean;
+    /** gets the focus at once and stays until it is closed */
+    openNow?: boolean;
     closeThreshold: number;
     from: { x: number; y: number };
     area: { x: number; y: number; width: number; height: number };

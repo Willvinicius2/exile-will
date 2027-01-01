@@ -1,4 +1,5 @@
 import { AppConfig } from "@/web/Config";
+import { rectOfPlace, type Place, type Size } from "@/web/overlay/placement";
 
 /** Distance between the mouse and whatever is shown next to it. */
 export const MOUSE_GAP = 22;
@@ -13,10 +14,6 @@ const BASE_SCREEN_HEIGHT = 1080;
 interface Point {
   x: number;
   y: number;
-}
-interface Size {
-  width: number;
-  height: number;
 }
 
 /**
@@ -41,15 +38,22 @@ export function placeNextToMouse(mouse: Point, size: Size, bounds: Size) {
  * before the listings are loaded.
  * @param position of the mouse on the screen, in CSS pixels. Without a mouse
  *   the panel is in the center.
+ * @param config what the player chose for the list
  */
-export function panelRect(position: Point | null) {
+export function panelRect(
+  position: Point | null,
+  config: { listPlace: Place | null; listSize: number },
+) {
   const bounds = { width: window.innerWidth, height: window.innerHeight };
-  const scale = Math.max(1, bounds.height / BASE_SCREEN_HEIGHT);
+  const scale =
+    Math.max(1, bounds.height / BASE_SCREEN_HEIGHT) * (config.listSize / 100);
   const rem = AppConfig().fontSize * scale;
-  const mouse = position && {
-    x: position.x - window.screenX,
-    y: position.y - window.screenY,
-  };
+  const fixed = config.listPlace;
+  const mouse = !fixed &&
+    position && {
+      x: position.x - window.screenX,
+      y: position.y - window.screenY,
+    };
   const besideMouse = mouse
     ? Math.max(mouse.x, bounds.width - mouse.x) - MOUSE_GAP - EDGE_GAP
     : bounds.width;
@@ -63,9 +67,6 @@ export function panelRect(position: Point | null) {
   };
   const place = mouse
     ? placeNextToMouse(mouse, size, bounds)
-    : {
-        x: (bounds.width - size.width) / 2,
-        y: (bounds.height - size.height) / 2,
-      };
+    : rectOfPlace(fixed ?? { x: 0.5, y: 0.5 }, size, bounds, EDGE_GAP);
   return { ...place, ...size, scale };
 }

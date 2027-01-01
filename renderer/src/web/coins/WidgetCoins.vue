@@ -5,72 +5,26 @@
     move-handles="corners"
     v-slot="{ isEditing }"
   >
-    <div :class="$style.hud" :style="hudStyle">
-      <div v-if="!hud" :class="$style.note">
-        {{ failed ? "Monitor de moedas fechado" : "Buscando preços..." }}
-      </div>
-      <template v-else>
-        <div v-if="stale" :class="[$style.note, $style.bad]">
-          Preços velhos, não compre agora
-        </div>
-        <table v-if="rows.length" :class="$style.table">
-          <thead>
-            <tr>
-              <th></th>
-              <th>Compro</th>
-              <th>Vendo</th>
-              <th>Lucro</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.key" :class="$style[row.kind]">
-              <td>
-                <button
-                  :class="$style.name"
-                  title="Copiar o nome"
-                  @click="copyName(row.item.nome)"
-                >
-                  <img v-if="row.item.img" :src="row.item.img" alt="" />
-                  <span v-if="row.amount">{{ formatNumber(row.amount) }}</span>
-                  <span :class="$style.text">{{ row.item.nome }}</span>
-                </button>
-              </td>
-              <td v-for="side in ['buy', 'sell'] as const" :key="side">
-                <span v-if="row[side]" :class="$style.price">
-                  {{ formatNumber(row[side]!.value) }}
-                  <img :src="row[side]!.coin.img" :alt="row[side]!.coin.nome" />
-                </span>
-                <span v-else>-</span>
-              </td>
-              <td
-                :class="[
-                  $style.profit,
-                  { [$style.bad]: row.profit != null && row.profit < 0 },
-                ]"
-              >
-                {{ formatProfit(row)
-                }}<template v-if="row.amount && row.profit != null">
-                  div</template
-                >
-              </td>
-              <td v-if="isEditing && row.kind === 'watch'">
-                <button title="Parar de acompanhar" @click="unwatch(row)">
-                  <i class="fas fa-times" />
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else :class="$style.note">
-          Nenhuma troca com lucro nesta hora
-        </div>
-        <div v-if="hud.exemplo && wm.active.value" :class="$style.note">
-          Quantidades de exemplo.
-          <a :href="MONITOR_URL" target="_blank" class="underline"
-            >Diga quanto você tem</a
-          >
-        </div>
+    <coins-hud :config="config" :is-editing="isEditing" @unwatch="unwatch">
+      <template #actions>
+        <span v-if="wm.active.value" :class="$style.actions">
+          <button title="Atualizar os preços" @click="refresh">
+            <i class="fas fa-sync-alt" :class="{ 'fa-spin': refreshing }" />
+          </button>
+          <button title="Configurador" @click="openConfigurator">
+            <i class="fas fa-sliders-h" />
+          </button>
+          <button title="Fechar" @click="wm.hide(config.wmId)">
+            <i class="fas fa-times" />
+          </button>
+        </span>
       </template>
+      <div v-if="hud?.exemplo && wm.active.value" class="whitespace-nowrap">
+        Quantidades de exemplo.
+        <a :href="MONITOR_URL" target="_blank" class="underline"
+          >Diga quanto você tem</a
+        >
+      </div>
       <div v-if="isEditing" :class="$style.edit">
         <form @submit.prevent="watchTyped">
           <input
@@ -115,7 +69,7 @@
           >Abrir a tela completa</a
         >
       </div>
-    </div>
+    </coins-hud>
   </widget>
 </template>
 
@@ -137,6 +91,8 @@ export default {
       wmFlags: ["menu::skip"],
       anchor: { pos: "tl", x: 1, y: 24 },
       hotkey: "Ctrl + M",
+      hotkeyRefresh: "Ctrl + Shift + M",
+      autoRefresh: false,
       found: false,
       opacity: 45,
       rows: 4,
@@ -147,70 +103,51 @@ export default {
 </script>
 
 <script setup lang="ts">
-import { computed, inject, onUnmounted, shallowRef } from "vue";
+import { inject, onUnmounted, shallowRef, watch } from "vue";
 import { MainProcess } from "@/web/background/IPC";
 import { pushHostConfig, saveConfig } from "@/web/Config";
 import Widget from "../overlay/Widget.vue";
 import type { WidgetManager } from "../overlay/interfaces";
+import CoinsHud from "./CoinsHud.vue";
 import {
   MONITOR_URL,
-  fetchHud,
   fetchItems,
-  formatNumber,
-  formatProfit,
-  hudRows,
-  isStale,
   setWatched,
   type CoinItem,
-  type Hud,
   type HudRow,
 } from "./monitor";
+import { useCoins } from "./store";
 
 const POLL_MS = 20_000;
 
 const props = defineProps<{ config: CoinsWidget }>();
 const wm = inject<WidgetManager>("wm")!;
 
-const hud = shallowRef<Hud | null>(null);
-const failed = shallowRef(false);
+const { hud, refreshing, poll, refresh } = useCoins();
 const items = shallowRef<CoinItem[]>([]);
 const typed = shallowRef("");
 
-const rows = computed(() =>
-  hud.value ? hudRows(hud.value, props.config.rows) : [],
-);
-const stale = computed(() => hud.value != null && isStale(hud.value));
-const hudStyle = computed(() => ({
-  background: `rgba(11, 7, 19, ${props.config.opacity / 100})`,
-  fontSize: `${props.config.size}px`,
-}));
+const update = async () => await poll(props.config.autoRefresh);
+update();
+const timer = setInterval(update, POLL_MS);
 
-async function refresh() {
-  try {
-    hud.value = await fetchHud();
-    failed.value = false;
-    if (!props.config.found) {
-      props.config.found = true;
-      wm.setFlag(props.config.wmId, "menu::skip", false);
-      wm.show(props.config.wmId);
-      saveConfig();
-      pushHostConfig();
-    }
-  } catch {
-    hud.value = null;
-    failed.value = true;
-  }
-}
-refresh();
-const timer = setInterval(refresh, POLL_MS);
+watch(hud, (answer) => {
+  if (!answer || props.config.found) return;
+  props.config.found = true;
+  wm.setFlag(props.config.wmId, "menu::skip", false);
+  wm.show(props.config.wmId);
+  saveConfig();
+  pushHostConfig();
+});
 
 const hotkey = MainProcess.onEvent("MAIN->CLIENT::widget-action", (e) => {
-  if (e.target !== `coins-toggle:${props.config.wmId}`) return;
-  if (props.config.wmWants === "show") {
-    wm.hide(props.config.wmId);
-  } else {
-    wm.show(props.config.wmId);
+  const { wmId, wmWants } = props.config;
+  if (e.target === `coins-refresh:${wmId}`) {
+    wm.show(wmId);
     refresh();
+  } else if (e.target === `coins-toggle:${wmId}`) {
+    if (wmWants === "show") wm.hide(wmId);
+    else wm.show(wmId);
   }
 });
 
@@ -219,8 +156,9 @@ onUnmounted(() => {
   hotkey.abort();
 });
 
-function copyName(name: string) {
-  navigator.clipboard.writeText(name);
+function openConfigurator() {
+  const target = wm.widgets.value.find((w) => w.wmType === "configurator");
+  if (target) wm.show(target.wmId);
 }
 
 async function loadItems() {
@@ -234,74 +172,28 @@ async function watchTyped() {
   if (!item) return;
   typed.value = "";
   await setWatched(item.id, true).catch(() => {});
-  await refresh();
+  await poll(true);
 }
 
 async function unwatch(row: HudRow) {
   await setWatched(row.item.id, false).catch(() => {});
-  await refresh();
+  await poll(true);
 }
 </script>
 
 <style lang="postcss" module>
-.hud {
-  @apply rounded px-2 py-1 text-white;
-  line-height: 1.35;
-  text-shadow:
-    0 0 3px #000,
-    0 1px 2px #000;
-}
+.actions {
+  @apply ml-auto flex;
 
-.table {
-  th {
-    @apply px-2 text-right font-normal text-gray-400;
-    font-size: 0.85em;
+  button {
+    @apply rounded px-1.5;
+    font-size: 1.1em;
+
+    &:hover {
+      background: rgba(168, 85, 247, 0.5);
+      color: #fff;
+    }
   }
-  td {
-    @apply whitespace-nowrap px-2 text-right;
-  }
-  td:first-child {
-    @apply pl-0 text-left;
-  }
-}
-
-.name,
-.price {
-  @apply inline-flex items-center gap-1;
-
-  img {
-    width: 1.4em;
-    height: 1.4em;
-    object-fit: contain;
-  }
-}
-
-.text {
-  @apply truncate;
-  max-width: 13em;
-}
-
-.profit {
-  @apply font-bold;
-  color: #5fe0a0;
-}
-
-.sell .name {
-  color: #5fe0a0;
-}
-.watch .name {
-  color: #ffd58a;
-}
-.buy .name {
-  @apply text-white;
-}
-
-.bad {
-  color: #ff8f9d;
-}
-
-.note {
-  @apply whitespace-nowrap;
 }
 
 .edit {

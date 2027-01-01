@@ -47,6 +47,10 @@ export interface Hud {
   hora: number | null;
   agora: number;
   exemplo: boolean;
+  /** a window opens over the game when there is something to buy or sell */
+  avisar?: boolean;
+  /** unix time of the next hour of prices */
+  proxima: number;
   erro: string | null;
   posicoes: Position[];
   olho: Watched[];
@@ -100,8 +104,26 @@ export function hudRows(hud: Hud, limit: number): HudRow[] {
 }
 
 /** The exchange publishes one closed hour at a time, so up to about 2 hours is normal. */
-export function isStale(hud: Hud): boolean {
-  return hud.hora != null && hud.agora - hud.hora > 3 * 3600;
+export function isStale(hud: Hud, now = hud.agora): boolean {
+  return hud.hora != null && now - hud.hora > 3 * 3600;
+}
+
+const hourText = (time: number) => `${new Date(time * 1000).getHours()}h`;
+/** The prices are the average of this hour. */
+export function hoursText(hud: Hud): string {
+  if (hud.hora == null) return "Sem preços ainda";
+  return `Preços das ${hourText(hud.hora)} às ${hourText(hud.hora + 3600)}`;
+}
+
+/** What to tell after the player asked for the newest prices. */
+export function refreshText(before: number | null, hud: Hud): string {
+  if (hud.hora !== before && hud.hora != null) return "Preços atualizados";
+  if (hud.erro) return hud.erro;
+  const next = new Date(hud.proxima * 1000).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `Já é o mais novo, o próximo sai às ${next}`;
 }
 
 export function formatNumber(n: number): string {
@@ -134,11 +156,26 @@ export async function fetchItems(): Promise<CoinItem[]> {
   return await res.json();
 }
 
-export async function setWatched(id: string, on: boolean): Promise<void> {
-  const res = await fetch(`${MONITOR_URL}/api/olho`, {
+async function post(route: string, body: object): Promise<Response> {
+  const res = await fetch(`${MONITOR_URL}/api/${route}`, {
     method: "POST",
     headers: { "X-Moedas": "1" },
-    body: JSON.stringify({ x: id, ligar: on }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`monitor answered ${res.status}`);
+  return res;
+}
+
+/** Makes the monitor look for a newer hour now. */
+export async function fetchNewest(): Promise<Hud> {
+  return await (await post("atualizar", {})).json();
+}
+
+export async function setWatched(id: string, on: boolean): Promise<void> {
+  await post("olho", { x: id, ligar: on });
+}
+
+export async function setAlerts(on: boolean): Promise<void> {
+  await post("config", { popup: on });
 }

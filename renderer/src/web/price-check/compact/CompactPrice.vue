@@ -879,6 +879,7 @@ const labelStyle = computed(() => {
 const panelStyle = computed(() => {
   const { x, y, width, height, scale } = panelRect(
     props.fromGamepad ? null : props.position,
+    widget.value,
   );
   return {
     // zoom also scales the position and the size

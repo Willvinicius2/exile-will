@@ -1,3 +1,5 @@
+import type { Place } from "./placement";
+
 export interface Widget {
   wmId: number;
   wmType: string;
@@ -64,6 +66,10 @@ export interface PriceCheckWidget extends Widget {
   showItemCheck: boolean;
   compactPrice: boolean;
   hotkeyList: string | null;
+  /** null is next to the mouse */
+  listPlace: Place | null;
+  /** percent of the usual size of the list */
+  listSize: number;
 }
 
 export interface StopwatchWidget extends Widget {

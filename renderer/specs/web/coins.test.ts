@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   formatNumber,
   formatProfit,
+  hoursText,
   hudRows,
   isStale,
+  refreshText,
   type Hud,
 } from "@/web/coins/monitor";
+import { shouldShow } from "@/web/coins/store";
 
 const coin = (id: string) => ({ id, nome: id, img: "" });
 const trade = (id: string) => ({
@@ -22,6 +25,7 @@ const hud = (over: Partial<Hud> = {}): Hud => ({
   hora: 1000,
   agora: 1000 + 3600,
   exemplo: false,
+  proxima: 1000 + 2 * 3600,
   erro: null,
   posicoes: [],
   olho: [],
@@ -81,5 +85,34 @@ describe("coins panel rows", () => {
   it("formats numbers as in Brazil", () => {
     expect(formatNumber(1566.4)).toBe("1.566");
     expect(formatNumber(0.3333)).toBe("0,33");
+  });
+});
+
+describe("prices only when the player asks", () => {
+  const older = hud();
+  const newer = hud({ hora: 1000 + 3600, agora: 1000 + 7200 });
+
+  it("keeps the old hour until then", () => {
+    expect(shouldShow(newer, older, false)).toBe(false);
+    expect(shouldShow(newer, older, true)).toBe(true);
+  });
+
+  it("shows the first answer, and what changed inside of the same hour", () => {
+    expect(shouldShow(newer, null, false)).toBe(true);
+    expect(shouldShow(newer, hud({ hora: null }), false)).toBe(true);
+    expect(shouldShow(hud({ posicoes: [position] }), older, false)).toBe(true);
+  });
+
+  it("says what the button did", () => {
+    expect(refreshText(1000, newer)).toBe("Preços atualizados");
+    expect(refreshText(1000, older)).toMatch(/Já é o mais novo.*\d\d:\d\d/);
+    expect(refreshText(1000, hud({ erro: "Sem resposta" }))).toBe(
+      "Sem resposta",
+    );
+  });
+
+  it("names the hour of the prices", () => {
+    expect(hoursText(older)).toMatch(/^Preços das \d+h às \d+h$/);
+    expect(hoursText(hud({ hora: null }))).toBe("Sem preços ainda");
   });
 });

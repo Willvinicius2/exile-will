@@ -29,6 +29,8 @@ export default {
       wmFlags: ["hide-on-blur", "menu::skip"],
       hotkey: "Ctrl + G",
       wanted: {},
+      place: { x: 0.5, y: 0.5 },
+      size: 100,
     }),
   } satisfies WidgetSpec,
 };
@@ -69,7 +71,11 @@ MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
 const panelStyle = computed(() => {
   // the size of the window is not reactive, the manager knows when it changes
   if (!wm.size.value.width) return {};
-  const { x, y, width, height, scale } = benchRect(AppConfig().fontSize);
+  const { x, y, width, height, scale } = benchRect(
+    AppConfig().fontSize,
+    props.config.place,
+    props.config.size,
+  );
   return {
     // zoom also scales the position and the size
     zoom: scale,

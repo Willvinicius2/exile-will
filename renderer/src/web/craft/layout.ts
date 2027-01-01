@@ -1,3 +1,4 @@
+import { rectOfPlace, type Place } from "../overlay/placement";
 import type { BenchMaterial } from "./bench";
 
 /** The item takes the middle of the grid, the materials go around it. */
@@ -87,21 +88,27 @@ export function arrange(materials: BenchMaterial[]): {
 
 const WIDTH_REM = 108;
 const HEIGHT_REM = 62;
-const EDGE_GAP = 12;
+export const EDGE_GAP = 12;
+export const CENTER: Place = { x: 0.5, y: 0.5 };
 
-/** In the center, and as big as the window allows. */
-export function benchRect(rem: number) {
+/**
+ * As big as the window allows, unless the player wants it smaller.
+ * @param percent of the biggest size that fits
+ */
+export function benchRect(rem: number, place = CENTER, percent = 100) {
   const width = WIDTH_REM * rem;
   const height = HEIGHT_REM * rem;
-  const scale = Math.min(
-    (window.innerWidth - EDGE_GAP * 2) / width,
-    (window.innerHeight - EDGE_GAP * 2) / height,
+  const scale =
+    (percent / 100) *
+    Math.min(
+      (window.innerWidth - EDGE_GAP * 2) / width,
+      (window.innerHeight - EDGE_GAP * 2) / height,
+    );
+  const { x, y } = rectOfPlace(
+    place,
+    { width: width * scale, height: height * scale },
+    { width: window.innerWidth, height: window.innerHeight },
+    EDGE_GAP,
   );
-  return {
-    scale,
-    width,
-    height,
-    x: (window.innerWidth - width * scale) / 2,
-    y: (window.innerHeight - height * scale) / 2,
-  };
+  return { scale, width, height, x, y };
 }

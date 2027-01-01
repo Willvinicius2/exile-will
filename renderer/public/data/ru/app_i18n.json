@@ -1,6 +1,10 @@
 {
   "coins": {
-    "hotkey": "Currency panel"
+    "hotkey": "Currency panel",
+    "hotkey_refresh": "Refresh currency prices"
+  },
+  "configurator": {
+    "hotkey": "Layout editor"
   },
   "craft": {
     "hotkey": "Craft screen"

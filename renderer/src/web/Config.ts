@@ -7,6 +7,7 @@ import type { StashSearchWidget } from "./stash-search/widget";
 import type { ItemCheckWidget } from "./item-check/widget";
 import type { CraftWidget } from "./craft/widget";
 import type { CoinsWidget } from "./coins/widget";
+import type { ConfiguratorWidget } from "./configurator/widget";
 import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
@@ -723,18 +724,23 @@ function upgradeConfig(_config: Config): Config {
   compact.compactPrice ??= true;
   if (compact.hotkeyList === undefined) compact.hotkeyList = "E";
 
-  if (!config.widgets.some((w) => w.wmType === "craft")) {
-    config.widgets.push({
-      ...defaultConfig().widgets.find((w) => w.wmType === "craft")!,
-      wmId: Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1,
-    });
-  }
+  compact.listPlace ??= null;
+  compact.listSize ??= 100;
 
-  if (!config.widgets.some((w) => w.wmType === "coins")) {
-    config.widgets.push({
-      ...defaultConfig().widgets.find((w) => w.wmType === "coins")!,
-      wmId: Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1,
-    });
+  for (const wmType of ["craft", "coins", "configurator"]) {
+    const initial = defaultConfig().widgets.find((w) => w.wmType === wmType)!;
+    const widget = config.widgets.find((w) => w.wmType === wmType);
+    if (!widget) {
+      config.widgets.push({
+        ...initial,
+        wmId: Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1,
+      });
+      continue;
+    }
+    // what came in later versions of these screens
+    for (const key of Object.keys(initial) as Array<keyof typeof initial>) {
+      if (widget[key] === undefined) widget[key] = initial[key] as never;
+    }
   }
 
   /* eslint-enable */
@@ -833,6 +839,13 @@ function getConfigForHost(): HostConfig {
       action: { type: "trigger-event", target: `coins-toggle:${coins.wmId}` },
     });
   }
+  if (coins?.found && coins.hotkeyRefresh) {
+    actions.push({
+      shortcut: coins.hotkeyRefresh,
+      keepModKeys: true,
+      action: { type: "trigger-event", target: `coins-refresh:${coins.wmId}` },
+    });
+  }
   const library = AppConfig("library") as LibraryWidget;
   if (library.logItemKey) {
     actions.push({
@@ -907,6 +920,22 @@ function getConfigForHost(): HostConfig {
         });
       }
     }
+  }
+
+  const configurator = AppConfig<ConfiguratorWidget>("configurator");
+  // a repeated key turns off both actions, so what was already there wins
+  if (
+    configurator?.hotkey &&
+    !actions.some((a) => a.shortcut === configurator.hotkey)
+  ) {
+    actions.push({
+      shortcut: configurator.hotkey,
+      action: {
+        type: "trigger-event",
+        target: `configurator:${configurator.wmId}`,
+        focusOverlay: true,
+      },
+    });
   }
 
   return {

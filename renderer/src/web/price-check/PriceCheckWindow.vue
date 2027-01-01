@@ -225,6 +225,8 @@ export default defineComponent({
         showItemCheck: true,
         compactPrice: true,
         hotkeyList: "E",
+        listPlace: null,
+        listSize: 100,
       };
     },
   } satisfies WidgetSpec,
@@ -302,7 +304,7 @@ export default defineComponent({
           height: window.innerHeight,
         };
         if (e.showList) {
-          const { x, y, width, height } = panelRect(e.position);
+          const { x, y, width, height } = panelRect(e.position, props.config);
           area = {
             x: window.screenX + x,
             y: window.screenY + y,
@@ -319,6 +321,8 @@ export default defineComponent({
           payload: {
             holdKey: props.config.hotkeyHold,
             openArea: e.showList,
+            // far from the mouse there is no way in, so it takes the focus
+            openNow: Boolean(e.showList && props.config.listPlace),
             // the list is meant to be reached with the mouse
             closeThreshold: (e.showList ? 6 : 2.5) * AppConfig().fontSize,
             from: e.position,

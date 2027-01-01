@@ -1,6 +1,10 @@
 {
   "coins": {
-    "hotkey": "Painel de moedas"
+    "hotkey": "Painel de moedas",
+    "hotkey_refresh": "Atualizar os preços das moedas"
+  },
+  "configurator": {
+    "hotkey": "Configurador"
   },
   "craft": {
     "hotkey": "Tela de craft"

@@ -14,6 +14,11 @@ export class WidgetAreaTracker {
     private overlay: OverlayWindow,
   ) {
     this.server.onEventAnyClient("OVERLAY->MAIN::track-area", (opts) => {
+      if (opts.openNow) {
+        this.removeListeners();
+        this.overlay.assertOverlayActive();
+        return;
+      }
       this.holdKey = opts.holdKey;
       this.openArea = opts.openArea ?? false;
 

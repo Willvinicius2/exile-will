@@ -54,6 +54,7 @@ import {
 import { PriceCheckWidget, DelveGridWidget } from "@/web/overlay/interfaces";
 import type { CraftWidget } from "../craft/widget";
 import type { CoinsWidget } from "../coins/widget";
+import type { ConfiguratorWidget } from "../configurator/widget";
 import { ItemCheckWidget } from "../item-check/widget.js";
 
 import UiRadio from "@/web/ui/UiRadio.vue";
@@ -73,6 +74,10 @@ const hotkeys = computed<HotkeySchema[]>(() => {
   )!;
   const craftWidget = findWidget<CraftWidget>("craft", props.config)!;
   const coinsWidget = findWidget<CoinsWidget>("coins", props.config)!;
+  const configurator = findWidget<ConfiguratorWidget>(
+    "configurator",
+    props.config,
+  )!;
   const delveGridWidget = findWidget<DelveGridWidget>(
     "delve-grid",
     props.config,
@@ -111,8 +116,16 @@ const hotkeys = computed<HotkeySchema[]>(() => {
             translationKey: "coins.hotkey",
             config: _configModelValue(coinsWidget, "hotkey"),
           },
+          {
+            translationKey: "coins.hotkey_refresh",
+            config: _configModelValue(coinsWidget, "hotkeyRefresh"),
+          },
         ]
       : []),
+    {
+      translationKey: "configurator.hotkey",
+      config: _configModelValue(configurator, "hotkey"),
+    },
     {
       translationKey: "settings.overlay",
       config: _configModelValue(props.config, "overlayKey"),
